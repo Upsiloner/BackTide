@@ -16,11 +16,14 @@ import { computed } from 'vue'
 const props = defineProps({ stats: { type: Object, required: true } })
 
 const fmtPct = (v) => (v == null ? '-' : `${(v * 100).toFixed(2)}%`)
+const fmtMoney = (v) => (v == null ? '-' : '¥' + Number(v).toLocaleString())
 const sign = (v) => (v >= 0 ? 'up' : 'down')
 
 const cards = computed(() => {
   const s = props.stats || {}
   return [
+    { label: '初始资金', value: fmtMoney(s.initial_capital), color: 'neutral' },
+    { label: '期末资产', value: fmtMoney(s.final_equity), color: sign((s.final_equity ?? 0) - (s.initial_capital ?? 0)) },
     { label: '总收益率', value: fmtPct(s.total_return), color: sign(s.total_return ?? 0) },
     { label: '年化收益率', value: fmtPct(s.annual_return), color: sign(s.annual_return ?? 0) },
     { label: '最大回撤', value: fmtPct(s.max_drawdown), color: 'down' },

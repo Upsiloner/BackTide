@@ -8,6 +8,7 @@
         :prefix-icon="Search"
         style="width: 260px"
       />
+      <el-checkbox v-model="onlyFavorite">只看自选</el-checkbox>
       <el-button type="primary" @click="openAdd">添加标的</el-button>
       <el-button type="success" :disabled="!dirty" @click="save">保存更改</el-button>
       <el-button @click="resetDefaults">恢复默认</el-button>
@@ -16,6 +17,14 @@
     </div>
 
     <el-table :data="filtered" border size="small">
+      <el-table-column label="自选" width="70" align="center">
+        <template #default="{ row }">
+          <el-icon class="fav-star" :class="{ on: row.favorite }" @click="toggleFavorite(row)">
+            <StarFilled v-if="row.favorite" />
+            <Star v-else />
+          </el-icon>
+        </template>
+      </el-table-column>
       <el-table-column prop="code" label="代码" width="110" sortable />
       <el-table-column prop="name" label="名称" min-width="140" />
       <el-table-column label="类型" width="80" align="center">
@@ -106,7 +115,7 @@
 
 <script setup>
 import { reactive, ref, computed } from 'vue'
-import { Search } from '@element-plus/icons-vue'
+import { Search, Star, StarFilled } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { saveTargets } from '../api/dataApi'
 
@@ -119,6 +128,7 @@ const backtest = computed(() => props.config.backtest || {})
 // 本地可编辑副本（深拷贝，避免直接改动 props）
 const targets = ref(JSON.parse(JSON.stringify(props.config.targets || [])))
 const keyword = ref('')
+const onlyFavorite = ref(false)
 const dirty = ref(false)
 
 const dialogVisible = ref(false)
@@ -130,10 +140,13 @@ const form = reactive({
 
 const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
-  if (!kw) return targets.value
-  return targets.value.filter(
-    (t) => (t.code || '').toLowerCase().includes(kw) || (t.name || '').toLowerCase().includes(kw),
-  )
+  let list = onlyFavorite.value ? targets.value.filter((t) => t.favorite) : targets.value
+  if (kw) {
+    list = list.filter(
+      (t) => (t.code || '').toLowerCase().includes(kw) || (t.name || '').toLowerCase().includes(kw),
+    )
+  }
+  return list
 })
 
 const formSchema = computed(() => findStrategy(form.strategy)?.param_schema || [])
@@ -198,6 +211,7 @@ function confirmDialog() {
     strategy: form.strategy,
     params: { ...form.params },
     initial_capital: form.initial_capital,
+    favorite: editing.value ? !!editing.value.favorite : false,
   }
   if (editing.value) {
     const idx = targets.value.indexOf(editing.value)
@@ -211,6 +225,11 @@ function confirmDialog() {
   }
   dirty.value = true
   dialogVisible.value = false
+}
+
+function toggleFavorite(row) {
+  row.favorite = !row.favorite
+  dirty.value = true
 }
 
 async function remove(row) {

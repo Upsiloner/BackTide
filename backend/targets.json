@@ -10,19 +10,25 @@
       "stop_loss": -0.1,
       "take_profit": 0.15
     },
-    "initial_capital": 40000
+    "initial_capital": 40000,
+    "favorite": false
   },
   {
     "code": "159915",
     "name": "创业板ETF易方达",
     "type": "etf",
-    "strategy": "donchian",
+    "strategy": "trend_filter",
     "params": {
-      "period": 20,
+      "ma_short": 10,
+      "ma_long": 60,
+      "ma_trend": 200,
+      "rsi_period": 14,
+      "rsi_overbought": 70,
       "stop_loss": -0.08,
-      "take_profit": 0.3
+      "take_profit": 0.25
     },
-    "initial_capital": 10000
+    "initial_capital": 10000,
+    "favorite": true
   },
   {
     "code": "002475",
@@ -36,6 +42,21 @@
       "stop_loss": -0.1,
       "take_profit": 0.15
     },
-    "initial_capital": 30000
+    "initial_capital": 30000,
+    "favorite": true
+  },
+  {
+    "code": "159525",
+    "name": "红利低波ETF富国",
+    "type": "etf",
+    "strategy": "boll_revert",
+    "params": {
+      "period": 20,
+      "num_std": 2,
+      "stop_loss": -0.1,
+      "take_profit": 0.15
+    },
+    "initial_capital": 10000,
+    "favorite": true
   }
 ]

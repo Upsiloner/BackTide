@@ -6,7 +6,7 @@
         <div class="target-select">
           <el-select v-model="code" style="width: 250px" @change="onTargetChange">
             <el-option
-              v-for="t in targets"
+              v-for="t in selectableTargets"
               :key="t.code"
               :label="`${t.name} (${t.code})`"
               :value="t.code"
@@ -55,6 +55,8 @@
       <el-tag v-else-if="status.ready" type="success" effect="plain">数据就绪</el-tag>
       <el-tag v-else-if="status.running" type="info" effect="plain">正在计算…</el-tag>
       <el-tag v-else type="danger" effect="plain">后端未就绪</el-tag>
+      <el-tag type="info" effect="plain">初始资金 ¥{{ capital.toLocaleString() }}</el-tag>
+      <el-tag v-if="!hasFavorites" type="info" effect="plain">尚未标记自选，当前显示全部标的（可在「标的配置」标记）</el-tag>
       <span v-if="currentStrategy" class="strategy-hint">
         {{ currentStrategy.label }}：{{ currentStrategy.desc }}
       </span>
@@ -64,7 +66,7 @@
 </template>
 
 <script setup>
-import { reactive, ref, computed } from 'vue'
+import { reactive, ref, computed, watch } from 'vue'
 
 const props = defineProps({
   status: { type: Object, required: true },
@@ -78,12 +80,18 @@ const strategies = computed(() => props.config.strategies || [])
 const defaultTarget = computed(() => props.config.default_target || '')
 const defaultStrategy = computed(() => props.config.default_strategy || 'dual_ma')
 
-const code = ref(defaultTarget.value || targets.value[0]?.code || '')
+// 自选过滤：仅展示标记为「自选」的标的；尚未标记任何自选时退回显示全部
+const favoriteTargets = computed(() => targets.value.filter((t) => t.favorite))
+const hasFavorites = computed(() => favoriteTargets.value.length > 0)
+const selectableTargets = computed(() => (hasFavorites.value ? favoriteTargets.value : targets.value))
+
+const code = ref(selectableTargets.value[0]?.code || '')
 const strategyName = ref(defaultStrategy.value)
 const params = reactive({})
 const dirty = ref(false)
 
 const currentTarget = computed(() => targets.value.find((t) => t.code === code.value))
+const capital = computed(() => Number(currentTarget.value?.initial_capital ?? props.config.backtest?.initial_capital ?? 40000))
 const currentStrategy = computed(() => strategies.value.find((s) => s.name === strategyName.value))
 const schema = computed(() => currentStrategy.value?.param_schema || [])
 
@@ -142,4 +150,13 @@ function run() {
 
 // 首次初始化（config 已由父组件在挂载前加载完成）
 initFromTarget(code.value)
+
+// 自选集合变化后，若当前选中标的已不在可选列表，自动切换到第一个可选标的
+watch(selectableTargets, (list) => {
+  if (!list.length) return
+  if (!list.some((t) => t.code === code.value)) {
+    code.value = list[0].code
+    initFromTarget(list[0].code)
+  }
+})
 </script>

@@ -256,6 +256,24 @@ body {
   background: var(--down);
 }
 
+/* 已过期信号置灰 */
+.signal-banner.past {
+  border-left-color: #c0c4cc;
+  background: #f5f7fa;
+}
+
+.signal-banner.past .signal-text {
+  color: #909399;
+}
+
+.signal-banner.past .hl {
+  color: #909399;
+}
+
+.signal-badge.past {
+  background: #c0c4cc;
+}
+
 .signal-text {
   line-height: 1.7;
   color: #303133;
@@ -295,6 +313,21 @@ body {
 .config-count {
   color: #909399;
   font-size: 13px;
+}
+
+.fav-star {
+  cursor: pointer;
+  font-size: 18px;
+  color: #c0c4cc;
+  transition: color 0.15s;
+}
+
+.fav-star.on {
+  color: #f7ba2a;
+}
+
+.fav-star:hover {
+  color: #f7ba2a;
 }
 
 .param-summary {

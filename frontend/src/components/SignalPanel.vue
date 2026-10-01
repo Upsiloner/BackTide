@@ -2,17 +2,23 @@
   <div class="panel signal-panel">
     <h3 class="panel-title">操作提示</h3>
 
-    <div v-if="latest" class="signal-banner" :class="latest.type">
+    <div v-if="latest" class="signal-banner" :class="isPast ? 'past' : latest.type">
       <div class="signal-main">
-        <span class="signal-badge" :class="latest.type">
+        <span class="signal-badge" :class="isPast ? 'past' : latest.type">
           {{ latest.type === 'buy' ? '买入' : '卖出' }}
         </span>
         <span class="signal-text">
           <strong>{{ latest.signal_date }}</strong> 收盘后出现
           <strong>{{ latest.type === 'buy' ? '买入' : '卖出' }}</strong> 信号（{{ latest.reason }}），
-          请于下一交易日 <strong>{{ latest.exec_date }}</strong>
-          <strong class="hl">开盘</strong> 时{{ latest.type === 'buy' ? '买入' : '卖出' }}，
-          参考价 <strong>{{ latest.price }}</strong> 元。
+          <template v-if="isPast">
+            已于 <strong>{{ latest.exec_date }}</strong> 开盘执行（历史信号），
+            参考价 <strong>{{ latest.price }}</strong> 元。
+          </template>
+          <template v-else>
+            请于下一交易日 <strong>{{ latest.exec_date }}</strong>
+            <strong class="hl">开盘</strong> 时{{ latest.type === 'buy' ? '买入' : '卖出' }}，
+            参考价 <strong>{{ latest.price }}</strong> 元。
+          </template>
         </span>
       </div>
       <div class="signal-state">
@@ -58,4 +64,13 @@ const props = defineProps({ signals: { type: Array, default: () => [] } })
 const latest = computed(() => props.signals[props.signals.length - 1] || null)
 const recent = computed(() => props.signals.slice(-10).reverse())
 const holding = computed(() => latest.value?.type === 'buy')
+
+// 本地日期字符串（YYYY-MM-DD），用于判断信号是否已过期
+function todayStr() {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+const today = todayStr()
+const isPast = computed(() => !!latest.value && latest.value.exec_date < today)
 </script>
