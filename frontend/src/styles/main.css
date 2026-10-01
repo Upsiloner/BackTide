@@ -1,0 +1,287 @@
+/* 全局样式：涨红跌绿（A 股习惯） */
+:root {
+  --up: #ef232a;
+  --down: #14b143;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #f5f7fa;
+  color: #303133;
+  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif;
+  font-size: 14px;
+}
+
+.app-container {
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 16px 24px 40px;
+}
+
+.app-header h1 {
+  font-size: 22px;
+  margin: 8px 0 4px;
+}
+
+.subtitle {
+  color: #909399;
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+/* 图表容器 */
+.chart {
+  width: 100%;
+  height: 420px;
+  background: #fff;
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 16px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+.kline-chart {
+  height: 520px;
+}
+
+/* 控制面板 */
+.control-panel {
+  background: #fff;
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+.control-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.control-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.control-item .label {
+  font-size: 12px;
+  color: #909399;
+}
+
+.control-meta {
+  margin-top: 12px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.last-run {
+  color: #909399;
+  font-size: 12px;
+}
+
+/* 状态提示 */
+.error-alert {
+  margin-bottom: 16px;
+  white-space: pre-wrap;
+}
+
+.loading-box {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  padding: 60px;
+  color: #909399;
+  background: #fff;
+  border-radius: 8px;
+}
+
+/* 交易记录 + 绩效面板并排 */
+.row-block {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.row-block .trade-table {
+  flex: 1 1 60%;
+  min-width: 600px;
+}
+
+.row-block .stats-panel {
+  flex: 1 1 30%;
+  min-width: 340px;
+}
+
+.panel {
+  background: #fff;
+  border-radius: 8px;
+  padding: 16px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  margin-bottom: 16px;
+}
+
+.panel-title {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+
+/* 涨跌配色 */
+.up {
+  color: var(--up);
+}
+
+.down {
+  color: var(--down);
+}
+
+/* 交易记录行底色 */
+.el-table .row-profit {
+  background: rgba(20, 177, 67, 0.06);
+}
+
+.el-table .row-loss {
+  background: rgba(239, 35, 42, 0.06);
+}
+
+.pagination {
+  margin-top: 12px;
+  justify-content: flex-end;
+}
+
+/* 绩效卡片 */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.stat-card {
+  background: #f8f9fb;
+  border-radius: 6px;
+  padding: 14px;
+}
+
+.stat-value {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.stat-value.neutral {
+  color: #303133;
+}
+
+.stat-label {
+  font-size: 12px;
+  color: #909399;
+  margin-top: 4px;
+}
+
+/* 标的选择 + 类型标签 */
+.target-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 策略提示 */
+.strategy-hint {
+  color: #606266;
+  font-size: 12px;
+}
+
+/* 操作提示面板 */
+.signal-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 6px;
+  background: #f8f9fb;
+  border-left: 4px solid #409eff;
+}
+
+.signal-banner.buy {
+  border-left-color: var(--up);
+  background: rgba(239, 35, 42, 0.05);
+}
+
+.signal-banner.sell {
+  border-left-color: var(--down);
+  background: rgba(20, 177, 67, 0.05);
+}
+
+.signal-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 400px;
+  min-width: 300px;
+}
+
+.signal-badge {
+  flex: none;
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+  padding: 4px 12px;
+  border-radius: 4px;
+}
+
+.signal-badge.buy {
+  background: var(--up);
+}
+
+.signal-badge.sell {
+  background: var(--down);
+}
+
+.signal-text {
+  line-height: 1.7;
+  color: #303133;
+}
+
+.signal-state {
+  color: #909399;
+  font-size: 13px;
+}
+
+.hl {
+  color: #e6a23c;
+  font-weight: 600;
+}
+
+/* 结果区标签页 */
+.result-tabs {
+  background: #fff;
+  border-radius: 8px;
+  padding: 8px 16px 16px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+.result-tabs .chart {
+  box-shadow: none;
+  border: 1px solid #ebeef5;
+  margin-bottom: 12px;
+}
+
+.result-tabs .chart:last-child {
+  margin-bottom: 0;
+}
+
+.result-tabs .panel {
+  box-shadow: none;
+  border: 1px solid #ebeef5;
+  margin-bottom: 0;
+}

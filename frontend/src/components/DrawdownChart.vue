@@ -1,0 +1,77 @@
+<template>
+  <div ref="chartRef" class="chart drawdown-chart"></div>
+</template>
+
+<script setup>
+import { ref, onMounted, onUnmounted, watch } from 'vue'
+import * as echarts from 'echarts'
+
+const props = defineProps({ equity: { type: Object, required: true } })
+const chartRef = ref(null)
+let chart = null
+
+function buildOption() {
+  const data = props.equity.data || []
+  const dates = data.map((d) => d.date)
+  const dd = data.map((d) => Number((d.drawdown * 100).toFixed(2)))
+
+  let minVal = 0
+  let minIdx = -1
+  dd.forEach((v, i) => {
+    if (v < minVal) {
+      minVal = v
+      minIdx = i
+    }
+  })
+
+  return {
+    animation: false,
+    tooltip: {
+      trigger: 'axis',
+      valueFormatter: (v) => (v == null ? '-' : `${v.toFixed(2)}%`),
+    },
+    grid: { left: 70, right: 40, top: 40, bottom: 40 },
+    xAxis: { type: 'category', data: dates },
+    yAxis: { type: 'value', axisLabel: { formatter: '{value}%' }, name: '回撤' },
+    dataZoom: [{ type: 'inside' }, { type: 'slider', bottom: 0 }],
+    series: [
+      {
+        name: '回撤', type: 'line', data: dd, showSymbol: false,
+        lineStyle: { color: '#f56c6c', width: 1 },
+        areaStyle: { color: '#f56c6c', opacity: 0.25 },
+        markPoint: minIdx >= 0
+          ? {
+              data: [{ name: '最大回撤', coord: [dates[minIdx], minVal], value: `${minVal.toFixed(2)}%` }],
+              label: { formatter: (p) => `最大回撤 ${p.data.value}` },
+              itemStyle: { color: '#f56c6c' },
+            }
+          : undefined,
+      },
+    ],
+  }
+}
+
+function render() {
+  if (!chart) return
+  chart.setOption(buildOption(), true)
+}
+
+let resizeObserver = null
+
+onMounted(() => {
+  chart = echarts.init(chartRef.value)
+  render()
+  // 用 ResizeObserver 在容器尺寸变化（含 Tab 显示/隐藏、窗口缩放）时自动 resize
+  resizeObserver = new ResizeObserver(() => chart && chart.resize())
+  resizeObserver.observe(chartRef.value)
+})
+
+onUnmounted(() => {
+  resizeObserver && resizeObserver.disconnect()
+  resizeObserver = null
+  chart && chart.dispose()
+  chart = null
+})
+
+watch(() => props.equity, render, { deep: true })
+</script>

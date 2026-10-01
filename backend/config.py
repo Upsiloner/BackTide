@@ -1,0 +1,97 @@
+# -*- coding: utf-8 -*-
+"""集中配置：标的池、策略映射、回测参数、数据参数与参数覆盖。
+
+标的与策略"一一对应"：每个标的的 strategy 字段指定其默认策略；前端可临时覆盖。
+覆盖文件 config_override.json 格式：
+    {"strategy": "trend_filter", "params": {...}, "initial_capital": 100000}
+"""
+
+import json
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+CACHE_DIR = BASE_DIR / "cache"
+OUTPUT_DIR = BASE_DIR / "output"
+OVERRIDE_PATH = BASE_DIR / "config_override.json"
+
+# ---------------------------------------------------------------------------
+# 标的池：type 为 etf / stock；strategy 指定默认策略；params 可覆盖策略参数。
+# 新增标的只需在此加一行（前端经 /api/config 自动读取，无需改前端）。
+# ---------------------------------------------------------------------------
+TARGETS = [
+    {"code": "510880", "name": "华泰柏瑞红利ETF", "type": "etf", "strategy": "boll_revert"},
+    {"code": "515180", "name": "易方达红利ETF", "type": "etf", "strategy": "boll_revert"},
+    {"code": "513530", "name": "港股通红利ETF", "type": "etf", "strategy": "trend_filter"},
+    {"code": "600519", "name": "贵州茅台", "type": "stock", "strategy": "trend_filter"},
+    {"code": "601318", "name": "中国平安", "type": "stock", "strategy": "rsi_revert"},
+    {"code": "000858", "name": "五粮液", "type": "stock", "strategy": "dual_ma"},
+    {"code": "300750", "name": "宁德时代", "type": "stock", "strategy": "donchian"},
+]
+DEFAULT_TARGET = "510880"
+DEFAULT_STRATEGY = "dual_ma"
+
+# 各类型标的的交易规则差异
+TYPE_CONFIG = {
+    "etf": {"stamp_tax": 0.0},       # ETF 免印花税
+    "stock": {"stamp_tax": 0.0005},  # A股卖出印花税 0.05%
+}
+
+# ---------------------------------------------------------------------------
+# 回测参数（stamp_tax 按标的类型覆盖，见 main.py）
+# ---------------------------------------------------------------------------
+BACKTEST_CONFIG = {
+    "initial_capital": 40000,      # 初始资金
+    "commission_rate": 0.00025,    # 佣金万 2.5
+    "min_commission": 5,           # 最低佣金 5 元
+    "slippage": 0.001,             # 滑点 0.1%
+    "risk_free_rate": 0.02,        # 无风险利率（年化，用于夏普）
+    "max_position": 0.95,          # 最大仓位占比
+}
+
+# ---------------------------------------------------------------------------
+# 数据获取参数
+# ---------------------------------------------------------------------------
+DATA_CONFIG = {
+    "start_date": "20180101",  # akshare 要求 YYYYMMDD
+    "end_date": "20500101",
+}
+
+
+def load_override():
+    """读取 config_override.json（前端"重新计算"写入）。"""
+    if not OVERRIDE_PATH.exists():
+        return {}
+    try:
+        with open(OVERRIDE_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def get_target(code):
+    """按代码查标的，未配置时返回一个默认 stock 目标。"""
+    return next((t for t in TARGETS if t["code"] == code), None)
+
+
+def resolve_strategy_name(target, override):
+    """策略名解析：override.strategy > target.strategy > DEFAULT_STRATEGY。"""
+    return override.get("strategy") or (target.get("strategy") if target else None) or DEFAULT_STRATEGY
+
+
+def merge_params(strategy_default, target, override):
+    """参数优先级：override.params > target.params > strategy.default_params。"""
+    params = dict(strategy_default or {})
+    if target and target.get("params"):
+        params.update(target["params"])
+    if override.get("params"):
+        params.update(override["params"])
+    return params
+
+
+def resolve_backtest(override):
+    """回测参数：BACKTEST_CONFIG 合并 override 中的初始资金覆盖。"""
+    cfg = dict(BACKTEST_CONFIG)
+    if override.get("initial_capital"):
+        cfg["initial_capital"] = float(override["initial_capital"])
+    return cfg
