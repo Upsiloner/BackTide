@@ -2,6 +2,15 @@
 :root {
   --up: #ef232a;
   --down: #14b143;
+
+  /* 主题色：暗青（覆盖 Element Plus 默认蓝 #409eff） */
+  --el-color-primary: #007a72;
+  --el-color-primary-light-3: #00968c; /* hover */
+  --el-color-primary-light-5: #80bdb9;
+  --el-color-primary-light-7: #b3d7d5;
+  --el-color-primary-light-8: #cce4e3;
+  --el-color-primary-light-9: #e6f2f1;
+  --el-color-primary-dark-2: #00625b;
 }
 
 * {
@@ -209,7 +218,7 @@ body {
   padding: 14px 16px;
   border-radius: 6px;
   background: #f8f9fb;
-  border-left: 4px solid #409eff;
+  border-left: 4px solid var(--el-color-primary);
 }
 
 .signal-banner.buy {

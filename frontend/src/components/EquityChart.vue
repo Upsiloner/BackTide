@@ -28,8 +28,8 @@ function buildOption() {
     series: [
       {
         name: '策略净值', type: 'line', data: strategy, showSymbol: false,
-        lineStyle: { width: 2, color: '#409eff' },
-        itemStyle: { color: '#409eff' },
+        lineStyle: { width: 2, color: '#007a72' },
+        itemStyle: { color: '#007a72' },
         areaStyle: { opacity: 0.08 },
         markLine: initial
           ? {
