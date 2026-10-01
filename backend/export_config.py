@@ -22,7 +22,8 @@ def build_config():
             "param_schema": cls.param_schema,
         })
     return {
-        "targets": config.TARGETS,
+        "targets": config.load_targets(),
+        "default_targets": config.TARGETS,
         "strategies": strategies,
         "default_target": config.DEFAULT_TARGET,
         "default_strategy": config.DEFAULT_STRATEGY,

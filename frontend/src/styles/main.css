@@ -262,6 +262,44 @@ body {
   font-weight: 600;
 }
 
+/* 顶部主标签页 */
+.main-tabs {
+  background: #fff;
+  border-radius: 8px;
+  padding: 8px 16px 16px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+/* 标的配置面板 */
+.config-panel {
+  padding: 4px 0;
+}
+
+.config-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.config-count {
+  color: #909399;
+  font-size: 13px;
+}
+
+.param-summary {
+  color: #606266;
+  font-size: 12px;
+}
+
+.form-hint {
+  color: #909399;
+  font-size: 12px;
+  margin-top: 4px;
+  line-height: 1.6;
+}
+
 /* 结果区标签页 */
 .result-tabs {
   background: #fff;

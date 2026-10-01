@@ -95,7 +95,7 @@ def main():
         return 1
     strat_cfg = config.merge_params(strat_cls.default_params, target, override)
 
-    bt_cfg = config.resolve_backtest(override)
+    bt_cfg = config.resolve_backtest(target)
     bt_cfg["stamp_tax"] = config.TYPE_CONFIG.get(ttype, {}).get("stamp_tax", 0.0)
 
     try:

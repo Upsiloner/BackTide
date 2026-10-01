@@ -45,19 +45,6 @@
         </div>
       </template>
 
-      <div class="control-item">
-        <span class="label">初始资金(元)</span>
-        <el-input-number
-          v-model="initialCapital"
-          :min="10000"
-          :step="10000"
-          :precision="0"
-          :controls="false"
-          style="width: 120px"
-          @change="markDirty"
-        />
-      </div>
-
       <el-button type="primary" :loading="loading" @click="run">
         {{ loading ? '计算中…' : '重新计算' }}
       </el-button>
@@ -94,7 +81,6 @@ const defaultStrategy = computed(() => props.config.default_strategy || 'dual_ma
 const code = ref(defaultTarget.value || targets.value[0]?.code || '')
 const strategyName = ref(defaultStrategy.value)
 const params = reactive({})
-const initialCapital = ref(props.config.backtest?.initial_capital ?? 40000)
 const dirty = ref(false)
 
 const currentTarget = computed(() => targets.value.find((t) => t.code === code.value))
@@ -150,7 +136,6 @@ function run() {
     code: code.value,
     strategy: strategyName.value,
     params: { ...params },
-    initial_capital: initialCapital.value,
   })
   dirty.value = false
 }

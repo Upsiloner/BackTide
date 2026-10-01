@@ -16,6 +16,7 @@ const PROJECT_ROOT = path.resolve(__dirname, '..', '..')
 const BACKEND_DIR = path.join(PROJECT_ROOT, 'backend')
 const OUTPUT_DIR = path.join(BACKEND_DIR, 'output')
 const OVERRIDE_PATH = path.join(BACKEND_DIR, 'config_override.json')
+const TARGETS_PATH = path.join(BACKEND_DIR, 'targets.json')
 
 const DATA_FILES = ['kline.json', 'signals.json', 'equity.json', 'trades.json']
 const FRESH_MS = 6 * 60 * 60 * 1000 // 6 小时内视为"新鲜"
@@ -237,9 +238,6 @@ export default function pythonRunner() {
               const override = {}
               if (body && body.strategy) override.strategy = body.strategy
               if (body && body.params && Object.keys(body.params).length) override.params = body.params
-              if (body && body.initial_capital != null && body.initial_capital !== '') {
-                override.initial_capital = Number(body.initial_capital)
-              }
               if (Object.keys(override).length) {
                 fs.writeFileSync(OVERRIDE_PATH, JSON.stringify(override, null, 2))
               } else if (fs.existsSync(OVERRIDE_PATH)) {
@@ -251,6 +249,23 @@ export default function pythonRunner() {
               return sendJson(res, { ok, ...status })
             } catch (err) {
               return sendJson(res, { ok: false, error: String(err), ...status })
+            }
+          })
+        }
+
+        // 保存标的配置：接收完整标的列表，写入 targets.json 并使配置缓存失效
+        if (req.method === 'POST' && pathname === '/targets') {
+          return readBody(req).then((body) => {
+            try {
+              const targets = Array.isArray(body) ? body : body && body.targets
+              if (!Array.isArray(targets)) {
+                return sendJson(res, { ok: false, error: '无效的标的数据' }, 400)
+              }
+              fs.writeFileSync(TARGETS_PATH, JSON.stringify(targets, null, 2))
+              configCache = null // 失效缓存，下次 /api/config 重新生成
+              return sendJson(res, { ok: true, count: targets.length })
+            } catch (err) {
+              return sendJson(res, { ok: false, error: String(err) }, 500)
             }
           })
         }

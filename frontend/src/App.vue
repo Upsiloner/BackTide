@@ -14,66 +14,76 @@
       title="无法加载标的 / 策略配置（Python 环境不可用），仅能展示已有数据"
     />
 
-    <ControlPanel
-      v-if="appConfig"
-      :status="status"
-      :loading="loading"
-      :config="appConfig"
-      @rerun="handleRerun"
-    />
+    <el-tabs v-model="mainTab" class="main-tabs">
+      <!-- 回测分析 -->
+      <el-tab-pane label="回测分析" name="analyze">
+        <ControlPanel
+          v-if="appConfig"
+          :status="status"
+          :loading="loading"
+          :config="appConfig"
+          @rerun="handleRerun"
+        />
 
-    <!-- 错误提示 -->
-    <el-alert
-      v-if="status.error"
-      class="error-alert"
-      type="error"
-      :closable="false"
-      show-icon
-      title="数据生成失败，请检查下方错误信息"
-      :description="status.error"
-    />
+        <!-- 错误提示 -->
+        <el-alert
+          v-if="status.error"
+          class="error-alert"
+          type="error"
+          :closable="false"
+          show-icon
+          title="数据生成失败，请检查下方错误信息"
+          :description="status.error"
+        />
 
-    <!-- 高价股资金不足提示 -->
-    <el-alert
-      v-if="equity && equity.stats && equity.stats.skipped_buys"
-      class="error-alert"
-      type="warning"
-      :closable="false"
-      show-icon
-      :title="`${equity.stats.skipped_buys} 次买入因资金不足一手被跳过（高价股买不起整手）。可调大「初始资金」后重新计算。`"
-    />
+        <!-- 高价股资金不足提示 -->
+        <el-alert
+          v-if="equity && equity.stats && equity.stats.skipped_buys"
+          class="error-alert"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="`${equity.stats.skipped_buys} 次买入因资金不足一手被跳过（高价股买不起整手）。可在「标的配置」中调大该标的的初始资金后重新计算。`"
+        />
 
-    <!-- 生成中 -->
-    <div v-if="status.running" class="loading-box">
-      <el-icon class="is-loading" :size="22"><Loading /></el-icon>
-      <span>数据生成中，请稍候…（首次运行需拉取数据并回测，可能耗时数十秒）</span>
-    </div>
+        <!-- 生成中 -->
+        <div v-if="status.running" class="loading-box">
+          <el-icon class="is-loading" :size="22"><Loading /></el-icon>
+          <span>数据生成中，请稍候…（首次运行需拉取数据并回测，可能耗时数十秒）</span>
+        </div>
 
-    <template v-else-if="kline && equity">
-      <el-tabs v-model="activeTab" class="result-tabs">
-        <el-tab-pane label="K线图" name="kline" lazy>
-          <SignalPanel :signals="signals" />
-          <KLineChart :kline="kline" :signals="signals" />
-        </el-tab-pane>
-        <el-tab-pane label="资金曲线" name="equity" lazy>
-          <EquityChart :equity="equity" />
-        </el-tab-pane>
-        <el-tab-pane label="回撤曲线" name="drawdown" lazy>
-          <DrawdownChart :equity="equity" />
-        </el-tab-pane>
-        <el-tab-pane label="交易记录" name="trades" lazy>
-          <TradeTable :trades="trades" />
-        </el-tab-pane>
-        <el-tab-pane label="绩效指标" name="stats" lazy>
-          <StatsPanel :stats="equity.stats" />
-        </el-tab-pane>
-      </el-tabs>
-    </template>
+        <template v-else-if="kline && equity">
+          <el-tabs v-model="activeTab" class="result-tabs">
+            <el-tab-pane label="K线图" name="kline" lazy>
+              <SignalPanel :signals="signals" />
+              <KLineChart :kline="kline" :signals="signals" />
+            </el-tab-pane>
+            <el-tab-pane label="资金曲线" name="equity" lazy>
+              <EquityChart :equity="equity" />
+            </el-tab-pane>
+            <el-tab-pane label="回撤曲线" name="drawdown" lazy>
+              <DrawdownChart :equity="equity" />
+            </el-tab-pane>
+            <el-tab-pane label="交易记录" name="trades" lazy>
+              <TradeTable :trades="trades" />
+            </el-tab-pane>
+            <el-tab-pane label="绩效指标" name="stats" lazy>
+              <StatsPanel :stats="equity.stats" />
+            </el-tab-pane>
+          </el-tabs>
+        </template>
 
-    <el-empty
-      v-else-if="!status.running"
-      description="暂无数据，请点击上方「重新计算」生成"
-    />
+        <el-empty
+          v-else-if="!status.running"
+          description="暂无数据，请点击上方「重新计算」生成"
+        />
+      </el-tab-pane>
+
+      <!-- 标的配置 -->
+      <el-tab-pane label="标的配置" name="config" lazy>
+        <ConfigPanel v-if="appConfig" :config="appConfig" @saved="onConfigSaved" />
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 
@@ -84,6 +94,7 @@ import {
   getStatus, getConfig, getKline, getSignals, getEquity, getTrades, rerun,
 } from './api/dataApi'
 import ControlPanel from './components/ControlPanel.vue'
+import ConfigPanel from './components/ConfigPanel.vue'
 import SignalPanel from './components/SignalPanel.vue'
 import KLineChart from './components/KLineChart.vue'
 import EquityChart from './components/EquityChart.vue'
@@ -94,6 +105,7 @@ import StatsPanel from './components/StatsPanel.vue'
 const status = reactive({ ready: false, running: false, error: null, lastRun: null })
 const loading = ref(false)
 const appConfig = ref(null)
+const mainTab = ref('analyze')
 const activeTab = ref('kline')
 
 const kline = ref(null)
@@ -138,12 +150,12 @@ function startPolling() {
   }, 2000)
 }
 
-async function handleRerun({ code, strategy, params, initial_capital }) {
+async function handleRerun({ code, strategy, params }) {
   loading.value = true
   status.running = true
   status.error = null
   try {
-    await rerun({ code, strategy, params, initial_capital })
+    await rerun({ code, strategy, params })
     await refreshStatus()
     if (status.ready) {
       await loadAllData()
@@ -155,6 +167,14 @@ async function handleRerun({ code, strategy, params, initial_capital }) {
     status.running = false
   } finally {
     loading.value = false
+  }
+}
+
+async function onConfigSaved() {
+  try {
+    appConfig.value = await getConfig()
+  } catch {
+    appConfig.value = null
   }
 }
 

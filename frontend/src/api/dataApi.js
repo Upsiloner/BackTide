@@ -10,3 +10,4 @@ export const getSignals = () => http.get('/api/data/signals').then((r) => r.data
 export const getEquity = () => http.get('/api/data/equity').then((r) => r.data)
 export const getTrades = () => http.get('/api/data/trades').then((r) => r.data)
 export const rerun = (payload) => http.post('/api/rerun', payload).then((r) => r.data)
+export const saveTargets = (targets) => http.post('/api/targets', targets).then((r) => r.data)

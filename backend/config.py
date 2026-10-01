@@ -13,6 +13,7 @@ BASE_DIR = Path(__file__).resolve().parent
 CACHE_DIR = BASE_DIR / "cache"
 OUTPUT_DIR = BASE_DIR / "output"
 OVERRIDE_PATH = BASE_DIR / "config_override.json"
+TARGETS_PATH = BASE_DIR / "targets.json"   # 用户可编辑的标的列表（含策略/参数/资金）
 
 # ---------------------------------------------------------------------------
 # 标的池：type 为 etf / stock；strategy 指定默认策略；params 可覆盖策略参数。
@@ -22,7 +23,7 @@ TARGETS = [
     {"code": "510880", "name": "华泰柏瑞红利ETF", "type": "etf", "strategy": "boll_revert"},
     {"code": "515180", "name": "易方达红利ETF", "type": "etf", "strategy": "boll_revert"},
     {"code": "513530", "name": "港股通红利ETF", "type": "etf", "strategy": "trend_filter"},
-    {"code": "600519", "name": "贵州茅台", "type": "stock", "strategy": "trend_filter"},
+    {"code": "600519", "name": "贵州茅台", "type": "stock", "strategy": "trend_filter", "initial_capital": 200000},
     {"code": "601318", "name": "中国平安", "type": "stock", "strategy": "rsi_revert"},
     {"code": "000858", "name": "五粮液", "type": "stock", "strategy": "dual_ma"},
     {"code": "300750", "name": "宁德时代", "type": "stock", "strategy": "donchian"},
@@ -69,9 +70,29 @@ def load_override():
         return {}
 
 
+def load_targets():
+    """读取用户可编辑的标的列表（targets.json），首次运行用内置默认值初始化。"""
+    if not TARGETS_PATH.exists():
+        save_targets(TARGETS)
+    try:
+        data = json.loads(TARGETS_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return data
+    except (json.JSONDecodeError, OSError):
+        pass
+    return list(TARGETS)
+
+
+def save_targets(targets):
+    """把标的列表写回 targets.json（由前端配置页 / 插件调用）。"""
+    TARGETS_PATH.write_text(
+        json.dumps(targets, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
 def get_target(code):
-    """按代码查标的，未配置时返回一个默认 stock 目标。"""
-    return next((t for t in TARGETS if t["code"] == code), None)
+    """按代码查标的，未配置时返回 None。"""
+    return next((t for t in load_targets() if t["code"] == code), None)
 
 
 def resolve_strategy_name(target, override):
@@ -89,9 +110,9 @@ def merge_params(strategy_default, target, override):
     return params
 
 
-def resolve_backtest(override):
-    """回测参数：BACKTEST_CONFIG 合并 override 中的初始资金覆盖。"""
+def resolve_backtest(target=None):
+    """回测参数：全局默认，叠加标的级 initial_capital 覆盖。"""
     cfg = dict(BACKTEST_CONFIG)
-    if override.get("initial_capital"):
-        cfg["initial_capital"] = float(override["initial_capital"])
+    if target and target.get("initial_capital"):
+        cfg["initial_capital"] = float(target["initial_capital"])
     return cfg
