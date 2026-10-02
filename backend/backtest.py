@@ -145,7 +145,8 @@ def _compute_stats(equity_data, trades, initial, risk_free_rate):
     win_rate = len(wins) / len(trades) if trades else 0.0
     gross_win = sum(t["profit"] for t in wins)
     gross_loss = abs(sum(t["profit"] for t in losses))
-    profit_factor = (gross_win / gross_loss) if gross_loss > 0 else (None if gross_win == 0 else float("inf"))
+    # 有盈利但无亏损时盈亏比为无穷大，JSON 无法表示（allow_nan=False），统一用 None 表示
+    profit_factor = (gross_win / gross_loss) if gross_loss > 0 else None
 
     avg_hold_days = round(sum(t["hold_days"] for t in trades) / len(trades), 1) if trades else 0
     avg_win = (gross_win / len(wins)) if wins else 0.0

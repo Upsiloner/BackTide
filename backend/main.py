@@ -9,6 +9,7 @@
 
 import argparse
 import json
+import math
 import sys
 
 import pandas as pd
@@ -30,6 +31,17 @@ def _num(v):
         return round(fv, 4)
     except (TypeError, ValueError):
         return None
+
+
+def _sanitize(obj):
+    """递归把结构中的非有限浮点数（NaN/Inf）替换为 None，保证 json.dump(allow_nan=False) 不抛错。"""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _sanitize(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize(v) for v in obj]
+    return obj
 
 
 def write_outputs(target, strategy, strat_cfg, df, signals, equity_data, stats, trades):
@@ -71,7 +83,7 @@ def write_outputs(target, strategy, strat_cfg, df, signals, equity_data, stats, 
     }
     for filename, payload in payloads.items():
         with open(config.OUTPUT_DIR / filename, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2, allow_nan=False)
+            json.dump(_sanitize(payload), f, ensure_ascii=False, indent=2, allow_nan=False)
         print(f"      写入 {filename}")
 
 

@@ -58,5 +58,67 @@
     },
     "initial_capital": 10000,
     "favorite": true
+  },
+  {
+    "code": "159570",
+    "name": "港股创新药etf汇添富",
+    "type": "stock",
+    "strategy": "boll_revert",
+    "params": {
+      "period": 20,
+      "num_std": 2,
+      "stop_loss": -0.1,
+      "take_profit": 0.15
+    },
+    "initial_capital": 10000,
+    "favorite": true
+  },
+  {
+    "code": "513010",
+    "name": "恒生科技ETF易方达",
+    "type": "etf",
+    "strategy": "dual_ma",
+    "params": {
+      "ma_short": 5,
+      "ma_long": 20,
+      "rsi_period": 14,
+      "rsi_overbought": 70,
+      "stop_loss": -0.08,
+      "take_profit": 0.2
+    },
+    "initial_capital": 10000,
+    "favorite": false
+  },
+  {
+    "code": "159941",
+    "name": "纳指ETF广发",
+    "type": "etf",
+    "strategy": "dual_ma",
+    "params": {
+      "ma_short": 5,
+      "ma_long": 20,
+      "rsi_period": 14,
+      "rsi_overbought": 70,
+      "stop_loss": -0.08,
+      "take_profit": 0.2
+    },
+    "initial_capital": 40000,
+    "favorite": true
+  },
+  {
+    "code": "159300",
+    "name": "沪深300ETF富国",
+    "type": "etf",
+    "strategy": "dual_ma",
+    "params": {
+      "ma_short": 5,
+      "ma_long": 20,
+      "rsi_period": 14,
+      "rsi_overbought": 70,
+      "stop_loss": -0.08,
+      "take_profit": 0.2
+    },
+    "initial_capital": 40000,
+    "favorite": true
   }
 ]
