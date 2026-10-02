@@ -14,7 +14,7 @@
       title="无法加载标的 / 策略配置（Python 环境不可用），仅能展示已有数据"
     />
 
-    <el-tabs v-model="mainTab" class="main-tabs">
+    <el-tabs v-model="mainTab" class="main-tabs" @tab-change="onTabChange">
       <!-- 回测分析 -->
       <el-tab-pane label="回测分析" name="analyze">
         <ControlPanel
@@ -79,6 +79,11 @@
         />
       </el-tab-pane>
 
+      <!-- 自选扫描 -->
+      <el-tab-pane label="自选扫描" name="scan">
+        <ScanPanel :key="scanKey" />
+      </el-tab-pane>
+
       <!-- 标的配置 -->
       <el-tab-pane label="标的配置" name="config" lazy>
         <ConfigPanel v-if="appConfig" :config="appConfig" @saved="onConfigSaved" />
@@ -95,6 +100,7 @@ import {
 } from './api/dataApi'
 import ControlPanel from './components/ControlPanel.vue'
 import ConfigPanel from './components/ConfigPanel.vue'
+import ScanPanel from './components/ScanPanel.vue'
 import SignalPanel from './components/SignalPanel.vue'
 import KLineChart from './components/KLineChart.vue'
 import EquityChart from './components/EquityChart.vue'
@@ -107,6 +113,7 @@ const loading = ref(false)
 const appConfig = ref(null)
 const mainTab = ref('analyze')
 const activeTab = ref('kline')
+const scanKey = ref(0)
 
 const kline = ref(null)
 const signals = ref([])
@@ -176,6 +183,11 @@ async function onConfigSaved() {
   } catch {
     appConfig.value = null
   }
+}
+
+function onTabChange(name) {
+  // 每次切入自选扫描页时重新挂载，拉取最新扫描结果
+  if (name === 'scan') scanKey.value++
 }
 
 onMounted(async () => {

@@ -17,6 +17,7 @@ const BACKEND_DIR = path.join(PROJECT_ROOT, 'backend')
 const OUTPUT_DIR = path.join(BACKEND_DIR, 'output')
 const OVERRIDE_PATH = path.join(BACKEND_DIR, 'config_override.json')
 const TARGETS_PATH = path.join(BACKEND_DIR, 'targets.json')
+const SCAN_PATH = path.join(OUTPUT_DIR, 'scan.json')
 
 const DATA_FILES = ['kline.json', 'signals.json', 'equity.json', 'trades.json']
 const FRESH_MS = 6 * 60 * 60 * 1000 // 6 小时内视为"新鲜"
@@ -94,6 +95,11 @@ function loadConfig() {
   })
 }
 
+function localDateStr(d) {
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
 function lastRunTime() {
   try {
     const p = path.join(OUTPUT_DIR, 'kline.json')
@@ -153,6 +159,59 @@ function runPython(extraArgs = []) {
       }
     })
   })
+}
+
+// ---------------------------------------------------------------------------
+// 自选扫描
+// ---------------------------------------------------------------------------
+
+/** 运行 backend/scan.py，对全部自选做收盘后扫描，返回 scan.json 内容。 */
+function runScan() {
+  return new Promise((resolve) => {
+    if (!status.pythonCmd) status.pythonCmd = detectPython()
+    if (!status.pythonCmd) return resolve(null)
+    const [bin, ...baseArgs] = status.pythonCmd
+    const child = spawn(bin, [...baseArgs, 'scan.py'], {
+      cwd: BACKEND_DIR,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+    })
+    let stderr = ''
+    child.stdout.on('data', (d) => process.stdout.write(`[scan] ${d}`))
+    child.stderr.on('data', (d) => {
+      stderr += d.toString()
+      process.stderr.write(`[scan:err] ${d}`)
+    })
+    child.on('error', () => resolve(null))
+    child.on('close', () => {
+      try {
+        resolve(JSON.parse(fs.readFileSync(SCAN_PATH, 'utf-8')))
+      } catch {
+        resolve(null)
+      }
+    })
+  })
+}
+
+/** 今日是否已扫描过（以 scan.json 的生成日期为准，本地日期）。 */
+function scanDoneToday() {
+  try {
+    const d = JSON.parse(fs.readFileSync(SCAN_PATH, 'utf-8'))
+    const g = d && d.generated_at
+    return !!g && g.slice(0, 10) === localDateStr(new Date())
+  } catch {
+    return false
+  }
+}
+
+/** 自动扫描：工作日 15:05 后，若今日尚未扫描则触发一次。 */
+function maybeAutoScan() {
+  const now = new Date()
+  const day = now.getDay()
+  if (day === 0 || day === 6) return
+  if (now.getHours() * 100 + now.getMinutes() < 1505) return
+  if (scanDoneToday()) return
+  console.log('[scan] 收盘后自动扫描自选 ...')
+  runScan()
 }
 
 // ---------------------------------------------------------------------------
@@ -253,6 +312,23 @@ export default function pythonRunner() {
           })
         }
 
+        // 自选扫描结果：读取 scan.json（不存在则返回空结果）
+        if (req.method === 'GET' && pathname === '/scan') {
+          try {
+            return sendJson(res, JSON.parse(fs.readFileSync(SCAN_PATH, 'utf-8')))
+          } catch {
+            return sendJson(res, { generated_at: null, favorite_count: 0, buy_count: 0, results: [] })
+          }
+        }
+
+        // 手动全量扫描：立即运行 scan.py
+        if (req.method === 'POST' && pathname === '/scan') {
+          return runScan().then((data) => {
+            if (data) return sendJson(res, data)
+            return sendJson(res, { error: '扫描失败，请检查 Python 环境' }, 500)
+          })
+        }
+
         // 保存标的配置：接收完整标的列表，写入 targets.json 并使配置缓存失效
         if (req.method === 'POST' && pathname === '/targets') {
           return readBody(req).then((body) => {
@@ -285,6 +361,10 @@ export default function pythonRunner() {
         console.log('[python] 首次启动，正在调用 Python 生成数据 ...')
         runPython([])
       }
+
+      // 定时扫描：工作日 15:05 后自动对自选做收盘扫描（启动时补一次，之后每 60s 检查）
+      setTimeout(maybeAutoScan, 10 * 1000)
+      setInterval(maybeAutoScan, 60 * 1000)
     },
   }
 }
