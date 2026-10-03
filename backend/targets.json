@@ -17,15 +17,11 @@
     "code": "159915",
     "name": "创业板ETF易方达",
     "type": "etf",
-    "strategy": "trend_filter",
+    "strategy": "donchian",
     "params": {
-      "ma_short": 10,
-      "ma_long": 60,
-      "ma_trend": 200,
-      "rsi_period": 14,
-      "rsi_overbought": 70,
+      "period": 20,
       "stop_loss": -0.08,
-      "take_profit": 0.25
+      "take_profit": 0.3
     },
     "initial_capital": 10000,
     "favorite": true
@@ -62,7 +58,7 @@
   {
     "code": "159570",
     "name": "港股创新药etf汇添富",
-    "type": "stock",
+    "type": "etf",
     "strategy": "boll_revert",
     "params": {
       "period": 20,
@@ -93,14 +89,11 @@
     "code": "159941",
     "name": "纳指ETF广发",
     "type": "etf",
-    "strategy": "dual_ma",
+    "strategy": "donchian",
     "params": {
-      "ma_short": 5,
-      "ma_long": 20,
-      "rsi_period": 14,
-      "rsi_overbought": 70,
+      "period": 20,
       "stop_loss": -0.08,
-      "take_profit": 0.2
+      "take_profit": 0.3
     },
     "initial_capital": 40000,
     "favorite": true
@@ -109,14 +102,12 @@
     "code": "159300",
     "name": "沪深300ETF富国",
     "type": "etf",
-    "strategy": "dual_ma",
+    "strategy": "boll_revert",
     "params": {
-      "ma_short": 5,
-      "ma_long": 20,
-      "rsi_period": 14,
-      "rsi_overbought": 70,
-      "stop_loss": -0.08,
-      "take_profit": 0.2
+      "period": 20,
+      "num_std": 2,
+      "stop_loss": -0.1,
+      "take_profit": 0.15
     },
     "initial_capital": 40000,
     "favorite": true

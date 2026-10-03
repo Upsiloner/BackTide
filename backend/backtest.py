@@ -4,7 +4,7 @@
 约定：
 - T 日收盘产生信号，T+1 日开盘价成交（信号里已带 exec_date）。
 - 买入按整手（100 股/份）取整，卖出清仓（A股不支持卖出零头操作，本回测简化为全仓卖）。
-- 费用：佣金（万 2.5，最低 5 元）+ 滑点 0.1%（买卖均含）；卖出加印花税（股票 0.05%，ETF 0）。
+- 费用：佣金（万 0.75，免 5）+ 滑点 0.1%（买卖均含）；卖出加印花税（股票 0.05%，ETF 0）。
 """
 
 import math
@@ -29,8 +29,8 @@ def run_backtest(df, signals, bt_cfg):
         stats: 绩效统计 dict。
     """
     initial = float(bt_cfg["initial_capital"])
-    commission_rate = float(bt_cfg.get("commission_rate", 0.00025))
-    min_commission = float(bt_cfg.get("min_commission", 5))
+    commission_rate = float(bt_cfg.get("commission_rate", 0.000075))
+    min_commission = float(bt_cfg.get("min_commission", 0))
     slippage = float(bt_cfg.get("slippage", 0.001))
     stamp_tax = float(bt_cfg.get("stamp_tax", 0.0))
     risk_free_rate = float(bt_cfg.get("risk_free_rate", 0.02))

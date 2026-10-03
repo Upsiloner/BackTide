@@ -42,8 +42,8 @@ TYPE_CONFIG = {
 # ---------------------------------------------------------------------------
 BACKTEST_CONFIG = {
     "initial_capital": 40000,      # 初始资金
-    "commission_rate": 0.00025,    # 佣金万 2.5
-    "min_commission": 5,           # 最低佣金 5 元
+    "commission_rate": 0.000075,   # 佣金万 0.75
+    "min_commission": 0,           # 免最低佣金（免 5）
     "slippage": 0.001,             # 滑点 0.1%
     "risk_free_rate": 0.02,        # 无风险利率（年化，用于夏普）
     "max_position": 0.95,          # 最大仓位占比
