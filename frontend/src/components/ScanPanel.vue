@@ -1,7 +1,12 @@
 <template>
   <div class="scan-panel">
     <div v-if="results.length" class="scan-strategy">
-      <div class="scan-strategy-title">总策略</div>
+      <div class="scan-strategy-title">
+        <span>总策略</span>
+        <el-tag v-if="nextTradeDate" type="warning" effect="plain" size="small">
+          下一交易日：{{ nextTradeDate }}
+        </el-tag>
+      </div>
       <div class="scan-strategy-body">
         <div class="scan-strategy-row">
           <el-tag type="danger" effect="dark" size="small">建议买入</el-tag>
@@ -82,6 +87,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { getScan, runScan } from '../api/dataApi'
 
+const props = defineProps({ config: { type: Object, default: null } })
+
 const scan = ref(null)
 const scanning = ref(false)
 
@@ -95,6 +102,29 @@ const sellList = computed(() => results.value.filter((r) => r.action === 'sell')
 const dataDate = computed(
   () => results.value.map((r) => r.data_date).filter(Boolean).sort().pop() || null,
 )
+
+function dayStr(d) {
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+// 下一交易日：优先用 A 股交易日历（节假日精确），无日历时跳过周末兜底
+function nextTradingDay(dateStr) {
+  if (!dateStr) return null
+  const cal = props.config?.trade_calendar
+  if (Array.isArray(cal) && cal.length) {
+    const next = cal.find((d) => d > dateStr)
+    if (next) return next
+  }
+  const d = new Date(`${dateStr}T00:00:00`)
+  if (Number.isNaN(d.getTime())) return null
+  do {
+    d.setDate(d.getDate() + 1)
+  } while (d.getDay() === 0 || d.getDay() === 6)
+  return dayStr(d)
+}
+
+const nextTradeDate = computed(() => nextTradingDay(dataDate.value))
 
 function formatTime(iso) {
   try {

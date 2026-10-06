@@ -92,7 +92,7 @@
 
       <!-- 自选扫描 -->
       <el-tab-pane label="自选扫描" name="scan">
-        <ScanPanel :key="scanKey" />
+        <ScanPanel :key="scanKey" :config="appConfig" />
       </el-tab-pane>
 
       <!-- 标的配置 -->
