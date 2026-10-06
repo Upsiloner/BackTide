@@ -5,12 +5,14 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import * as echarts from 'echarts'
+import { isDark, chartPalette } from '../theme'
 
 const props = defineProps({ equity: { type: Object, required: true } })
 const chartRef = ref(null)
 let chart = null
 
 function buildOption() {
+  const c = chartPalette()
   const data = props.equity.data || []
   const dates = data.map((d) => d.date)
   const dd = data.map((d) => Number((d.drawdown * 100).toFixed(2)))
@@ -28,12 +30,33 @@ function buildOption() {
     animation: false,
     tooltip: {
       trigger: 'axis',
+      backgroundColor: c.tooltipBg,
+      borderColor: c.tooltipBorder,
+      textStyle: { color: c.tooltipText },
       valueFormatter: (v) => (v == null ? '-' : `${v.toFixed(2)}%`),
     },
     grid: { left: 70, right: 40, top: 40, bottom: 40 },
-    xAxis: { type: 'category', data: dates },
-    yAxis: { type: 'value', axisLabel: { formatter: '{value}%' }, name: '回撤' },
-    dataZoom: [{ type: 'inside' }, { type: 'slider', bottom: 0 }],
+    xAxis: {
+      type: 'category', data: dates,
+      axisLabel: { color: c.text },
+      axisLine: { lineStyle: { color: c.axis } },
+    },
+    yAxis: {
+      type: 'value', axisLabel: { formatter: '{value}%', color: c.text }, name: '回撤',
+      nameTextStyle: { color: c.text },
+      splitLine: { lineStyle: { color: c.split } },
+    },
+    dataZoom: [
+      { type: 'inside' },
+      {
+        type: 'slider', bottom: 0,
+        backgroundColor: c.slider.bg,
+        borderColor: c.slider.border,
+        fillerColor: c.slider.fill,
+        handleStyle: { color: c.slider.handle },
+        textStyle: { color: c.slider.text },
+      },
+    ],
     series: [
       {
         name: '回撤', type: 'line', data: dd, showSymbol: false,
@@ -74,4 +97,5 @@ onUnmounted(() => {
 })
 
 watch(() => props.equity, render, { deep: true })
+watch(isDark, render)
 </script>

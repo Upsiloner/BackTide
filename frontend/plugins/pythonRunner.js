@@ -3,8 +3,9 @@
  *
  * 职责：
  *   1. dev server 启动时自动探测 Python 并运行 backend/main.py
- *   2. 注册中间件暴露 /api/status /api/data/* /api/rerun
+ *   2. 注册中间件暴露 /api/status /api/data/* /api/rerun /api/scan /api/lookup /api/targets
  *   3. 出错时不 crash dev server，把错误写入 status 供前端展示
+ *   4. 用互斥锁避免并发起多个 Python 进程互相覆盖输出文件
  */
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -22,6 +23,9 @@ const SCAN_PATH = path.join(OUTPUT_DIR, 'scan.json')
 const DATA_FILES = ['kline.json', 'signals.json', 'equity.json', 'trades.json']
 const FRESH_MS = 6 * 60 * 60 * 1000 // 6 小时内视为"新鲜"
 
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+
 // 全局运行状态
 const status = {
   ready: false,
@@ -33,6 +37,17 @@ const status = {
 
 // /api/config 缓存（启动时预热，之后直接返回，避免每次请求都 spawn Python）
 let configCache = null
+
+// Python 任务互斥锁：同一时刻只允许一个 Python 进程运行，避免并发写坏输出文件
+let pythonBusy = false
+function tryStartPython() {
+  if (pythonBusy) return false
+  pythonBusy = true
+  return true
+}
+function endPython() {
+  pythonBusy = false
+}
 
 // ---------------------------------------------------------------------------
 // 工具函数
@@ -68,31 +83,56 @@ function detectPython() {
   return null
 }
 
-/** 运行 backend/export_config.py 并缓存其 stdout JSON（标的池 + 策略库 + 回测参数）。 */
-function loadConfig() {
-  return new Promise((resolve) => {
+/**
+ * 运行一个 backend/ 下的 Python 脚本，返回 Promise<{code, stdout, stderr}>。
+ * captureStdout=true 时不把 stdout 转发到终端（用于需要解析 stdout 的场景，如 export_config）。
+ */
+function spawnPython(script, args = [], { captureStdout = false, logPrefix = 'python' } = {}) {
+  return new Promise((resolve, reject) => {
     if (!status.pythonCmd) status.pythonCmd = detectPython()
-    if (!status.pythonCmd) return resolve(configCache)
+    if (!status.pythonCmd) {
+      const err = new Error(
+        '未检测到 Python 环境。请安装 Python 3.10+ 并加入 PATH，然后执行 ' +
+          '`pip install -r backend/requirements.txt`。'
+      )
+      err.noPython = true
+      reject(err)
+      return
+    }
     const [bin, ...baseArgs] = status.pythonCmd
-    let out = ''
-    const child = spawn(bin, [...baseArgs, 'export_config.py'], {
+    const child = spawn(bin, [...baseArgs, script, ...args], {
       cwd: BACKEND_DIR,
       env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
     })
-    child.stdout.on('data', (d) => (out += d.toString()))
-    child.stderr.on('data', () => {})
-    child.on('error', () => resolve(configCache))
-    child.on('close', (code) => {
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (d) => {
+      stdout += d.toString()
+      if (!captureStdout) process.stdout.write(`[${logPrefix}] ${d}`)
+    })
+    child.stderr.on('data', (d) => {
+      stderr += d.toString()
+      process.stderr.write(`[${logPrefix}:err] ${d}`)
+    })
+    child.on('error', (err) => reject(err))
+    child.on('close', (code) => resolve({ code, stdout, stderr }))
+  })
+}
+
+/** 运行 backend/export_config.py 并缓存其 stdout JSON（标的池 + 策略库 + 回测参数）。 */
+function loadConfig() {
+  return spawnPython('export_config.py', [], { captureStdout: true, logPrefix: 'config' })
+    .then(({ code, stdout }) => {
       if (code === 0) {
         try {
-          configCache = JSON.parse(out)
+          configCache = JSON.parse(stdout)
         } catch {
           configCache = null
         }
       }
-      resolve(configCache)
+      return configCache
     })
-  })
+    .catch(() => configCache)
 }
 
 function localDateStr(d) {
@@ -109,87 +149,68 @@ function lastRunTime() {
   }
 }
 
+/** 原子写 JSON 文件：先写临时文件再 rename，避免并发读时读到半截内容。 */
+function writeJsonAtomic(filePath, obj) {
+  const tmp = filePath + '.tmp'
+  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2))
+  fs.renameSync(tmp, filePath)
+}
+
 // ---------------------------------------------------------------------------
 // Python 运行
 // ---------------------------------------------------------------------------
 
+/** 运行 backend/main.py 生成回测数据。返回 Promise<boolean>（成功与否）。 */
 function runPython(extraArgs = []) {
-  return new Promise((resolve) => {
-    if (!status.pythonCmd) status.pythonCmd = detectPython()
-    if (!status.pythonCmd) {
-      status.error =
-        '未检测到 Python 环境。请安装 Python 3.10+ 并加入 PATH，然后执行 ' +
-        '`pip install -r backend/requirements.txt`。'
-      status.running = false
-      resolve(false)
-      return
-    }
-
-    status.running = true
-    status.error = null
-    const [bin, ...baseArgs] = status.pythonCmd
-    const child = spawn(bin, [...baseArgs, 'main.py', ...extraArgs], {
-      cwd: BACKEND_DIR,
-      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
-    })
-
-    let stderr = ''
-    child.stdout.on('data', (d) => process.stdout.write(`[python] ${d}`))
-    child.stderr.on('data', (d) => {
-      stderr += d.toString()
-      process.stderr.write(`[python:err] ${d}`)
-    })
-    child.on('error', (err) => {
-      status.error = `无法启动 Python：${err.message}`
-      status.running = false
-      resolve(false)
-    })
-    child.on('close', (code) => {
+  if (!tryStartPython()) {
+    status.error = '已有计算或扫描任务在进行中，请稍候再试'
+    return Promise.resolve(false)
+  }
+  status.running = true
+  status.error = null
+  return spawnPython('main.py', extraArgs)
+    .then(({ code, stderr }) => {
+      endPython()
       status.running = false
       if (code === 0) {
         status.ready = true
         status.lastRun = lastRunTime()
         status.error = null
-        resolve(true)
-      } else {
-        // 失败时若存在旧数据则仍可展示，但同时给出错误提示
-        status.ready = isOutputFresh()
-        status.error = (stderr.trim() || `Python 进程退出码 ${code}`).slice(-2000)
-        resolve(false)
+        return true
       }
+      // 失败时若存在旧数据则仍可展示，但同时给出错误提示
+      status.ready = isOutputFresh()
+      status.error = (stderr.trim() || `Python 进程退出码 ${code}`).slice(-2000)
+      return false
     })
-  })
+    .catch((err) => {
+      endPython()
+      status.running = false
+      status.error = err.noPython ? err.message : `无法启动 Python：${err.message}`
+      return false
+    })
 }
 
 // ---------------------------------------------------------------------------
 // 自选扫描
 // ---------------------------------------------------------------------------
 
-/** 运行 backend/scan.py，对全部自选做收盘后扫描，返回 scan.json 内容。 */
+/** 运行 backend/scan.py，对全部自选做收盘后扫描，返回 scan.json 内容（失败返回 null）。 */
 function runScan() {
-  return new Promise((resolve) => {
-    if (!status.pythonCmd) status.pythonCmd = detectPython()
-    if (!status.pythonCmd) return resolve(null)
-    const [bin, ...baseArgs] = status.pythonCmd
-    const child = spawn(bin, [...baseArgs, 'scan.py'], {
-      cwd: BACKEND_DIR,
-      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
-    })
-    let stderr = ''
-    child.stdout.on('data', (d) => process.stdout.write(`[scan] ${d}`))
-    child.stderr.on('data', (d) => {
-      stderr += d.toString()
-      process.stderr.write(`[scan:err] ${d}`)
-    })
-    child.on('error', () => resolve(null))
-    child.on('close', () => {
+  if (!tryStartPython()) return Promise.resolve(null)
+  return spawnPython('scan.py', [], { logPrefix: 'scan' })
+    .then(() => {
+      endPython()
       try {
-        resolve(JSON.parse(fs.readFileSync(SCAN_PATH, 'utf-8')))
+        return JSON.parse(fs.readFileSync(SCAN_PATH, 'utf-8'))
       } catch {
-        resolve(null)
+        return null
       }
     })
-  })
+    .catch(() => {
+      endPython()
+      return null
+    })
 }
 
 /** 今日是否已扫描过（以 scan.json 的生成日期为准，本地日期）。 */
@@ -212,6 +233,73 @@ function maybeAutoScan() {
   if (scanDoneToday()) return
   console.log('[scan] 收盘后自动扫描自选 ...')
   runScan()
+}
+
+// ---------------------------------------------------------------------------
+// 代码查名称（直接在 Node 里请求腾讯/新浪行情，避免为一次查询起 Python 进程）
+// ---------------------------------------------------------------------------
+
+function marketPrefix(code) {
+  return code[0] === '5' || code[0] === '6' ? 'sh' : 'sz'
+}
+
+function guessType(code) {
+  return ['5', '1', '2'].includes(code[0]) ? 'etf' : 'stock'
+}
+
+/** 从 `xxx="value";` 形式中取出引号内内容。 */
+function parseQuoted(text) {
+  const start = text.indexOf('="')
+  if (start < 0) return null
+  const end = text.indexOf('"', start + 2)
+  if (end < 0) return null
+  return text.slice(start + 2, end)
+}
+
+async function fetchText(url, headers = {}) {
+  const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers } })
+  const buf = await res.arrayBuffer()
+  return new TextDecoder('gbk').decode(buf)
+}
+
+/** 查询证券名称：腾讯 -> 新浪，返回 {code,name,type} 或 null（未找到）。 */
+async function lookupCodeNode(code) {
+  const prefix = marketPrefix(code)
+  const errors = []
+
+  // 腾讯行情
+  try {
+    const content = parseQuoted(await fetchText(`https://qt.gtimg.cn/q=${prefix}${code}`))
+    if (content) {
+      const parts = content.split('~')
+      const name = parts.length > 1 ? parts[1].trim() : ''
+      if (name && name.toLowerCase() !== 'nan') {
+        return { code, name, type: guessType(code) }
+      }
+    }
+  } catch (e) {
+    errors.push(`腾讯: ${e.message}`)
+  }
+
+  // 新浪行情
+  try {
+    const content = parseQuoted(
+      await fetchText(`https://hq.sinajs.cn/list=${prefix}${code}`, {
+        Referer: 'https://finance.sina.com.cn/',
+      })
+    )
+    if (content) {
+      const name = content.split(',')[0].trim()
+      if (name && name.toLowerCase() !== 'nan') {
+        return { code, name, type: guessType(code) }
+      }
+    }
+  } catch (e) {
+    errors.push(`新浪: ${e.message}`)
+  }
+
+  if (errors.length) throw new Error('查询失败：' + errors.join('；'))
+  return null
 }
 
 // ---------------------------------------------------------------------------
@@ -290,19 +378,23 @@ export default function pythonRunner() {
           return sendFile(res, path.join(OUTPUT_DIR, fileName))
         }
 
-        // 重新计算：写 config_override.json 并以 --force 重跑
+        // 重新计算：写 config_override.json 并重跑（默认走数据缓存，body.force 时强制刷新数据）
         if (req.method === 'POST' && pathname === '/rerun') {
+          if (pythonBusy) {
+            return sendJson(res, { ok: false, error: '已有计算或扫描任务在进行中，请稍候再试', ...status }, 409)
+          }
           return readBody(req).then(async (body) => {
             try {
               const override = {}
               if (body && body.strategy) override.strategy = body.strategy
               if (body && body.params && Object.keys(body.params).length) override.params = body.params
               if (Object.keys(override).length) {
-                fs.writeFileSync(OVERRIDE_PATH, JSON.stringify(override, null, 2))
+                writeJsonAtomic(OVERRIDE_PATH, override)
               } else if (fs.existsSync(OVERRIDE_PATH)) {
                 fs.rmSync(OVERRIDE_PATH) // 未传参则恢复默认
               }
-              const args = ['--force']
+              const args = []
+              if (body && body.force) args.push('--force')
               if (body && body.code) args.push('--code', body.code)
               const ok = await runPython(args)
               return sendJson(res, { ok, ...status })
@@ -323,10 +415,28 @@ export default function pythonRunner() {
 
         // 手动全量扫描：立即运行 scan.py
         if (req.method === 'POST' && pathname === '/scan') {
+          if (pythonBusy) {
+            return sendJson(res, { error: '已有计算或扫描任务在进行中，请稍候再试' }, 409)
+          }
           return runScan().then((data) => {
             if (data) return sendJson(res, data)
             return sendJson(res, { error: '扫描失败，请检查 Python 环境' }, 500)
           })
+        }
+
+        // 代码查名称：GET /api/lookup?code=xxx（Node 直连行情源，不起 Python 进程）
+        if (req.method === 'GET' && pathname === '/lookup') {
+          const code = (url.searchParams.get('code') || '').trim()
+          if (!/^\d{6}$/.test(code)) {
+            return sendJson(res, { error: '代码应为 6 位数字' }, 400)
+          }
+          return lookupCodeNode(code).then(
+            (data) => {
+              if (data && data.name) return sendJson(res, data)
+              return sendJson(res, { error: '未找到对应证券' }, 404)
+            },
+            (err) => sendJson(res, { error: err.message || '查询失败' }, 502)
+          )
         }
 
         // 保存标的配置：接收完整标的列表，写入 targets.json 并使配置缓存失效
@@ -337,7 +447,7 @@ export default function pythonRunner() {
               if (!Array.isArray(targets)) {
                 return sendJson(res, { ok: false, error: '无效的标的数据' }, 400)
               }
-              fs.writeFileSync(TARGETS_PATH, JSON.stringify(targets, null, 2))
+              writeJsonAtomic(TARGETS_PATH, targets)
               configCache = null // 失效缓存，下次 /api/config 重新生成
               return sendJson(res, { ok: true, count: targets.length })
             } catch (err) {
@@ -356,7 +466,7 @@ export default function pythonRunner() {
       if (isOutputFresh()) {
         status.ready = true
         status.lastRun = lastRunTime()
-        console.log('[python] 检测到 6 小时内的数据，跳过重算（如需强制请点"重新计算"）')
+        console.log('[python] 检测到 6 小时内的数据，跳过重算')
       } else {
         console.log('[python] 首次启动，正在调用 Python 生成数据 ...')
         runPython([])

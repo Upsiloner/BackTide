@@ -5,6 +5,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import * as echarts from 'echarts'
+import { isDark, chartPalette } from '../theme'
 
 const props = defineProps({
   kline: { type: Object, required: true },
@@ -30,6 +31,10 @@ function buildOption() {
   const lines = props.kline.lines || []
   const osc = props.kline.oscillator || null
   const hasOsc = !!osc
+
+  // 主题配色（白天 / 夜间）
+  const c = chartPalette()
+  const axisLine = { lineStyle: { color: c.axis } }
 
   // 买卖点：按 T+1 执行日定位到 K 线（信号 T 日收盘生成，T+1 开盘成交）
   const dateIndex = {}
@@ -66,23 +71,23 @@ function buildOption() {
 
   const xAxes = hasOsc
     ? [
-        { type: 'category', data: dates, gridIndex: 0, boundaryGap: true, axisLabel: { show: false } },
-        { type: 'category', data: dates, gridIndex: 1, axisLabel: { show: false } },
-        { type: 'category', data: dates, gridIndex: 2, axisLabel: { show: true } },
+        { type: 'category', data: dates, gridIndex: 0, boundaryGap: true, axisLabel: { show: false }, axisLine },
+        { type: 'category', data: dates, gridIndex: 1, axisLabel: { show: false }, axisLine },
+        { type: 'category', data: dates, gridIndex: 2, axisLabel: { show: true, color: c.text }, axisLine },
       ]
     : [
-        { type: 'category', data: dates, gridIndex: 0, boundaryGap: true, axisLabel: { show: false } },
-        { type: 'category', data: dates, gridIndex: 1, axisLabel: { show: true } },
+        { type: 'category', data: dates, gridIndex: 0, boundaryGap: true, axisLabel: { show: false }, axisLine },
+        { type: 'category', data: dates, gridIndex: 1, axisLabel: { show: true, color: c.text }, axisLine },
       ]
 
   const yAxes = hasOsc
     ? [
-        { scale: true, gridIndex: 0 },
+        { scale: true, gridIndex: 0, axisLabel: { color: c.text }, splitLine: { lineStyle: { color: c.split } } },
         { gridIndex: 1, axisLabel: { show: false }, splitLine: { show: false } },
-        { gridIndex: 2, min: osc.min, max: osc.max, splitLine: { show: false } },
+        { gridIndex: 2, min: osc.min, max: osc.max, axisLabel: { color: c.text }, splitLine: { show: false } },
       ]
     : [
-        { scale: true, gridIndex: 0 },
+        { scale: true, gridIndex: 0, axisLabel: { color: c.text }, splitLine: { lineStyle: { color: c.split } } },
         { gridIndex: 1, axisLabel: { show: false }, splitLine: { show: false } },
       ]
 
@@ -125,10 +130,13 @@ function buildOption() {
 
   return {
     animation: false,
-    legend: { data: legendData, top: 0 },
+    legend: { data: legendData, top: 0, textStyle: { color: c.text } },
     tooltip: {
       trigger: 'axis',
-      axisPointer: { type: 'cross' },
+      backgroundColor: c.tooltipBg,
+      borderColor: c.tooltipBorder,
+      textStyle: { color: c.tooltipText },
+      axisPointer: { type: 'cross', lineStyle: { color: c.text }, crossStyle: { color: c.text } },
       formatter: (params) => {
         const idx = params && params[0] ? params[0].dataIndex : null
         if (idx == null || !data[idx]) return ''
@@ -149,7 +157,7 @@ function buildOption() {
     graphic: [
       {
         type: 'text', right: 12, top: 4,
-        style: { text: '▲买入 / ▼卖出（T 日收盘出信号，T+1 开盘成交）', fill: '#909399', fontSize: 11 },
+        style: { text: '▲买入 / ▼卖出（T 日收盘出信号，T+1 开盘成交）', fill: c.text, fontSize: 11 },
       },
     ],
     grid: grids,
@@ -157,7 +165,14 @@ function buildOption() {
     yAxis: yAxes,
     dataZoom: [
       { type: 'inside', xAxisIndex: zoomAxis, start, end: 100 },
-      { type: 'slider', xAxisIndex: zoomAxis, start, end: 100, bottom: 0 },
+      {
+        type: 'slider', xAxisIndex: zoomAxis, start, end: 100, bottom: 0,
+        backgroundColor: c.slider.bg,
+        borderColor: c.slider.border,
+        fillerColor: c.slider.fill,
+        handleStyle: { color: c.slider.handle },
+        textStyle: { color: c.slider.text },
+      },
     ],
     series,
   }
@@ -186,4 +201,5 @@ onUnmounted(() => {
 })
 
 watch(() => [props.kline, props.signals], render, { deep: true })
+watch(isDark, render)
 </script>

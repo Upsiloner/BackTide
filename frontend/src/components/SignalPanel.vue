@@ -29,48 +29,38 @@
       </div>
     </div>
     <el-empty v-else description="暂无交易信号" :image-size="60" />
-
-    <el-table
-      v-if="recent.length"
-      :data="recent"
-      size="small"
-      border
-      max-height="300"
-      style="margin-top: 12px"
-    >
-      <el-table-column prop="signal_date" label="信号日 (T)" width="112" />
-      <el-table-column prop="exec_date" label="操作日 (T+1)" width="112" />
-      <el-table-column label="操作时间" width="80">
-        <template #default><span class="hl">开盘</span></template>
-      </el-table-column>
-      <el-table-column label="方向" width="72" align="center">
-        <template #default="{ row }">
-          <el-tag :type="row.type === 'buy' ? 'danger' : 'success'" size="small">
-            {{ row.type === 'buy' ? '买入' : '卖出' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="price" label="参考价(元)" width="96" />
-      <el-table-column prop="reason" label="理由" min-width="200" />
-    </el-table>
   </div>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 
 const props = defineProps({ signals: { type: Array, default: () => [] } })
 
-const latest = computed(() => props.signals[props.signals.length - 1] || null)
-const recent = computed(() => props.signals.slice(-10).reverse())
+// 最新信号：按执行日取最大（不依赖后端是否有序）
+const latest = computed(() => {
+  const arr = props.signals || []
+  if (!arr.length) return null
+  return arr.reduce((a, b) => ((a.exec_date || '') >= (b.exec_date || '') ? a : b))
+})
 const holding = computed(() => latest.value?.type === 'buy')
 
-// 本地日期字符串（YYYY-MM-DD），用于判断信号是否已过期
-function todayStr() {
-  const d = new Date()
+// 当前日期（每分钟刷新，跨午夜也能正确判断信号是否过期）
+const now = ref(new Date())
+let timer = null
+onMounted(() => {
+  timer = setInterval(() => {
+    now.value = new Date()
+  }, 60 * 1000)
+})
+onUnmounted(() => {
+  if (timer) clearInterval(timer)
+})
+
+function dayStr(d) {
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
-const today = todayStr()
-const isPast = computed(() => !!latest.value && latest.value.exec_date < today)
+
+const isPast = computed(() => !!latest.value && latest.value.exec_date < dayStr(now.value))
 </script>

@@ -3,7 +3,7 @@
 
 用法：
     python main.py [--code CODE] [--strategy NAME] [--force]
-策略默认取标的配置（config.TARGETS 中该标的的 strategy），
+策略默认取标的配置（targets.json 中该标的的 strategy），
 也可经 --strategy 覆盖；前端"重新计算"会把策略/参数写入 config_override.json。
 """
 
@@ -82,8 +82,7 @@ def write_outputs(target, strategy, strat_cfg, df, signals, equity_data, stats, 
         "trades.json": {"trades": trades},
     }
     for filename, payload in payloads.items():
-        with open(config.OUTPUT_DIR / filename, "w", encoding="utf-8") as f:
-            json.dump(_sanitize(payload), f, ensure_ascii=False, indent=2, allow_nan=False)
+        config.atomic_write_json(config.OUTPUT_DIR / filename, _sanitize(payload))
         print(f"      写入 {filename}")
 
 

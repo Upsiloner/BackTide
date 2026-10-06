@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""自选扫描：对全部自选标的，分析下一交易日是否建议买入。
+"""自选扫描：对全部自选标的，分析下一交易日的买卖建议。
 
 约定与回测一致：T 日收盘判断，T+1 日开盘成交。
-扫描在收盘后运行（取最新交易日收盘数据），判断"当前空仓且今日收盘触发买入"
-则给出"建议买入"（下一交易日开盘买入）。
+扫描在收盘后运行（取最新交易日收盘数据）：
+- 空仓且今日收盘触发买入 -> "建议买入"（下一交易日开盘买入）；
+- 持仓且今日收盘触发卖出（止损 / 止盈 / 策略卖出）-> "建议卖出"（下一交易日开盘卖出）。
 
 运行：python scan.py
 输出：output/scan.json（供前端 /api/scan 读取）
@@ -41,7 +42,7 @@ def analyze_target(target):
 
     df = fetch_daily(
         target, config.DATA_CONFIG["start_date"], config.DATA_CONFIG["end_date"],
-        force_refresh=True,
+        force_refresh=False, require_today=True,
     )
     df = strategy.prepare(df)
     n = len(df)
@@ -62,7 +63,26 @@ def analyze_target(target):
     r.update({"data_date": data_date, "last_close": last_close})
 
     if holding:
-        r.update({"action": "hold", "reason": "已持有，无需重复买入"})
+        # 已持仓：判断今日收盘是否触发卖出（止损 > 止盈 > 策略卖出），T+1 开盘成交
+        entry_price = next((s["price"] for s in reversed(signals) if s["type"] == "buy"), None)
+        ret = (float(last["close"]) / entry_price - 1.0) if entry_price else 0.0
+        sell_reason = None
+        stop_loss = params.get("stop_loss")
+        take_profit = params.get("take_profit")
+        if stop_loss is not None and ret <= stop_loss:
+            sell_reason = f"止损（收益 {ret:.2%}）"
+        elif take_profit is not None and ret >= take_profit:
+            sell_reason = f"止盈（收益 {ret:.2%}）"
+        else:
+            try:
+                if strategy.check_sell(df, n - 1):
+                    sell_reason = strategy._sell_reason() or "卖出信号"
+            except Exception:
+                sell_reason = None
+        if sell_reason:
+            r.update({"action": "sell", "reason": sell_reason + "，下一交易日开盘卖出"})
+        else:
+            r.update({"action": "hold", "reason": "已持有，暂无卖出信号"})
         return r
 
     try:
@@ -96,13 +116,12 @@ def main():
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "favorite_count": len(targets),
         "buy_count": sum(1 for r in results if r.get("action") == "buy"),
+        "sell_count": sum(1 for r in results if r.get("action") == "sell"),
         "results": results,
     }
-    config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    with open(config.OUTPUT_DIR / "scan.json", "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2, allow_nan=False)
+    config.atomic_write_json(config.OUTPUT_DIR / "scan.json", payload)
 
-    print(f"扫描完成：{len(targets)} 个自选，{payload['buy_count']} 个建议买入")
+    print(f"扫描完成：{len(targets)} 个自选，{payload['buy_count']} 个建议买入，{payload['sell_count']} 个建议卖出")
     return 0
 
 

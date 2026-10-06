@@ -3,7 +3,6 @@
     <h3 class="panel-title">交易记录</h3>
     <el-table
       :data="paged"
-      size="small"
       border
       :row-class-name="rowClass"
       max-height="420"

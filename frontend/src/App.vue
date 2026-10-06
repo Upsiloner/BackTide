@@ -1,8 +1,19 @@
 <template>
   <div class="app-container">
     <header class="app-header">
-      <h1>股票 / ETF 日线策略回测</h1>
-      <p class="subtitle">多策略库（趋势 · 突破 · 均值回归）· T 日收盘信号，T+1 开盘成交</p>
+      <div class="app-header-text">
+        <h1>股票 / ETF 日线策略回测</h1>
+        <p class="subtitle">多策略库（趋势 · 突破 · 均值回归）· T 日收盘信号，T+1 开盘成交</p>
+      </div>
+      <div class="theme-switch" title="白天 / 夜间模式">
+        <el-switch
+          v-model="isDark"
+          :active-icon="Moon"
+          :inactive-icon="Sunny"
+          inline-prompt
+          @change="setTheme"
+        />
+      </div>
     </header>
 
     <el-alert
@@ -94,7 +105,8 @@
 
 <script setup>
 import { reactive, ref, onMounted, onUnmounted } from 'vue'
-import { Loading } from '@element-plus/icons-vue'
+import { Loading, Sunny, Moon } from '@element-plus/icons-vue'
+import { isDark, setTheme } from './theme'
 import {
   getStatus, getConfig, getKline, getSignals, getEquity, getTrades, rerun,
 } from './api/dataApi'

@@ -1,5 +1,25 @@
 <template>
   <div class="scan-panel">
+    <div v-if="results.length" class="scan-strategy">
+      <div class="scan-strategy-title">总策略</div>
+      <div class="scan-strategy-body">
+        <div class="scan-strategy-row">
+          <el-tag type="danger" effect="dark" size="small">建议买入</el-tag>
+          <span class="scan-strategy-count">{{ buyList.length }} 个</span>
+          <span class="scan-strategy-names">
+            {{ buyList.length ? buyList.map((t) => `${t.name} (${t.code})`).join('、') : '—' }}
+          </span>
+        </div>
+        <div class="scan-strategy-row">
+          <el-tag type="success" effect="dark" size="small">建议卖出</el-tag>
+          <span class="scan-strategy-count">{{ sellList.length }} 个</span>
+          <span class="scan-strategy-names">
+            {{ sellList.length ? sellList.map((t) => `${t.name} (${t.code})`).join('、') : '—' }}
+          </span>
+        </div>
+      </div>
+    </div>
+
     <div class="scan-toolbar">
       <div class="scan-meta">
         <span class="scan-time">
@@ -8,6 +28,7 @@
         <el-tag v-if="dataDate" type="info" effect="plain" size="small">数据截至 {{ dataDate }}</el-tag>
         <el-tag v-if="favoriteCount > 0" type="info" effect="plain" size="small">{{ favoriteCount }} 个自选</el-tag>
         <el-tag v-if="buyCount > 0" type="danger" effect="dark" size="small">{{ buyCount }} 个建议买入</el-tag>
+        <el-tag v-if="sellCount > 0" type="success" effect="dark" size="small">{{ sellCount }} 个建议卖出</el-tag>
       </div>
       <el-button type="primary" :loading="scanning" @click="doScan">
         {{ scanning ? '分析中…' : '手动全量分析' }}
@@ -26,7 +47,6 @@
       v-else-if="results.length"
       :data="results"
       border
-      size="small"
       :row-class-name="rowClassName"
     >
       <el-table-column prop="code" label="代码" width="110" sortable />
@@ -69,6 +89,9 @@ const results = computed(() => scan.value?.results || [])
 const generatedAt = computed(() => scan.value?.generated_at || null)
 const favoriteCount = computed(() => scan.value?.favorite_count ?? 0)
 const buyCount = computed(() => results.value.filter((r) => r.action === 'buy').length)
+const sellCount = computed(() => results.value.filter((r) => r.action === 'sell').length)
+const buyList = computed(() => results.value.filter((r) => r.action === 'buy'))
+const sellList = computed(() => results.value.filter((r) => r.action === 'sell'))
 const dataDate = computed(
   () => results.value.map((r) => r.data_date).filter(Boolean).sort().pop() || null,
 )
@@ -82,15 +105,17 @@ function formatTime(iso) {
 }
 
 function actionText(a) {
-  return { buy: '建议买入', hold: '持有中', none: '不买', error: '出错' }[a] || a
+  return { buy: '建议买入', sell: '建议卖出', hold: '持有中', none: '不买', error: '出错' }[a] || a
 }
 
 function actionType(a) {
-  return { buy: 'danger', hold: 'info', none: 'info', error: 'warning' }[a] || 'info'
+  return { buy: 'danger', sell: 'success', hold: 'info', none: 'info', error: 'warning' }[a] || 'info'
 }
 
 function rowClassName({ row }) {
-  return row.action === 'buy' ? 'scan-buy-row' : ''
+  if (row.action === 'buy') return 'scan-buy-row'
+  if (row.action === 'sell') return 'scan-sell-row'
+  return ''
 }
 
 async function load() {

@@ -16,7 +16,7 @@
       <span class="config-count">共 {{ targets.length }} 个标的</span>
     </div>
 
-    <el-table :data="filtered" border size="small">
+    <el-table :data="filtered" border>
       <el-table-column label="自选" width="70" align="center">
         <template #default="{ row }">
           <el-icon class="fav-star" :class="{ on: row.favorite }" @click="toggleFavorite(row)">
@@ -66,48 +66,67 @@
     >
       <el-form label-width="92px">
         <el-form-item label="代码" required>
-          <el-input v-model="form.code" placeholder="如 600519 / 510880" />
+          <div style="display: flex; gap: 8px; width: 100%">
+            <el-input
+              v-model="form.code"
+              placeholder="如 600519 / 510880"
+              :disabled="!!editing"
+              @input="onCodeInput"
+              @blur="onCodeBlur"
+              @keyup.enter="onCodeBlur"
+            />
+            <el-button
+              v-if="!editing"
+              type="primary"
+              :loading="searching"
+              :disabled="!form.code.trim()"
+              @click="searchCode"
+            >搜索</el-button>
+          </div>
         </el-form-item>
-        <el-form-item label="名称" required>
-          <el-input v-model="form.name" placeholder="如 贵州茅台" />
-        </el-form-item>
-        <el-form-item label="类型">
-          <el-radio-group v-model="form.type">
-            <el-radio-button value="etf">ETF</el-radio-button>
-            <el-radio-button value="stock">股票</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="策略">
-          <el-select v-model="form.strategy" style="width: 100%" @change="onFormStrategyChange">
-            <el-option v-for="s in strategies" :key="s.name" :label="s.label" :value="s.name" />
-          </el-select>
-          <div class="form-hint">{{ currentFormStrategyDesc }}</div>
-        </el-form-item>
-        <el-form-item v-for="p in formSchema" :key="p.key" :label="p.label">
-          <el-input-number
-            v-model="form.params[p.key]"
-            :min="p.min"
-            :max="p.max"
-            :step="p.step"
-            :precision="p.precision"
-            :controls="false"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="初始资金">
-          <el-input-number
-            v-model="form.initial_capital"
-            :min="10000"
-            :step="10000"
-            :precision="0"
-            :controls="false"
-            style="width: 100%"
-          />
-        </el-form-item>
+
+        <template v-if="codeResolved">
+          <el-form-item label="名称" required>
+            <el-input v-model="form.name" placeholder="如 贵州茅台" />
+          </el-form-item>
+          <el-form-item label="类型">
+            <el-radio-group v-model="form.type">
+              <el-radio-button value="etf">ETF</el-radio-button>
+              <el-radio-button value="stock">股票</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="策略">
+            <el-select v-model="form.strategy" style="width: 100%" @change="onFormStrategyChange">
+              <el-option v-for="s in strategies" :key="s.name" :label="s.label" :value="s.name" />
+            </el-select>
+            <div class="form-hint">{{ currentFormStrategyDesc }}</div>
+          </el-form-item>
+          <el-form-item v-for="p in formSchema" :key="p.key" :label="p.label">
+            <el-input-number
+              v-model="form.params[p.key]"
+              :min="p.min"
+              :max="p.max"
+              :step="p.step"
+              :precision="p.precision"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="初始资金">
+            <el-input-number
+              v-model="form.initial_capital"
+              :min="10000"
+              :step="10000"
+              :precision="0"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="confirmDialog">确定</el-button>
+        <el-button type="primary" :disabled="!editing && !codeResolved" @click="confirmDialog">确定</el-button>
       </template>
     </el-dialog>
   </div>
@@ -117,7 +136,7 @@
 import { reactive, ref, computed } from 'vue'
 import { Search, Star, StarFilled } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { saveTargets } from '../api/dataApi'
+import { saveTargets, lookupCode } from '../api/dataApi'
 
 const props = defineProps({ config: { type: Object, required: true } })
 const emit = defineEmits(['saved'])
@@ -133,6 +152,8 @@ const dirty = ref(false)
 
 const dialogVisible = ref(false)
 const editing = ref(null)
+const codeResolved = ref(false)
+const searching = ref(false)
 const form = reactive({
   code: '', name: '', type: 'stock', strategy: 'dual_ma',
   params: {}, initial_capital: 40000,
@@ -181,6 +202,8 @@ function openAdd() {
   form.strategy = strategies.value[0]?.name || 'dual_ma'
   form.initial_capital = backtest.value.initial_capital ?? 40000
   setFormParams(form.strategy)
+  codeResolved.value = false
+  searching.value = false
   dialogVisible.value = true
 }
 
@@ -192,7 +215,54 @@ function openEdit(row) {
   form.strategy = row.strategy || 'dual_ma'
   form.initial_capital = row.initial_capital ?? backtest.value.initial_capital ?? 40000
   setFormParams(form.strategy, row.params)
+  codeResolved.value = true
+  searching.value = false
   dialogVisible.value = true
+}
+
+async function searchCode() {
+  if (editing.value) return
+  const code = form.code.trim()
+  if (!code) return
+  if (!/^\d{6}$/.test(code)) {
+    ElMessage.warning('请输入 6 位数字代码')
+    return
+  }
+  // 已在列表中：直接提示，不发请求
+  if (targets.value.some((t) => t.code === code)) {
+    codeResolved.value = false
+    form.name = ''
+    ElMessage.warning(`代码 ${code} 已在列表中，请勿重复添加`)
+    return
+  }
+  searching.value = true
+  try {
+    const data = await lookupCode(code)
+    if (!data || !data.name) {
+      throw new Error('未找到对应证券')
+    }
+    form.name = data.name
+    if (data.type === 'etf' || data.type === 'stock') form.type = data.type
+    codeResolved.value = true
+    ElMessage.success(`已找到：${data.name}`)
+  } catch (err) {
+    form.name = ''
+    codeResolved.value = false
+    ElMessage.warning(err?.response?.data?.error || err?.message || '未找到对应证券')
+  } finally {
+    searching.value = false
+  }
+}
+
+function onCodeInput() {
+  if (editing.value) return
+  codeResolved.value = false
+  form.name = ''
+}
+
+function onCodeBlur() {
+  if (editing.value) return
+  if (form.code.trim() && !codeResolved.value) searchCode()
 }
 
 function onFormStrategyChange(name) {

@@ -242,9 +242,7 @@ def main():
         valid.sort(key=lambda r: r["annual_return"], reverse=True)
 
     payload = {"rows": rows, "errors": errors}
-    config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    with open(config.OUTPUT_DIR / "screen.json", "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2, allow_nan=False)
+    config.atomic_write_json(config.OUTPUT_DIR / "screen.json", payload)
 
     print(f"\n=== 数据拉取/回测失败 {len(errors)} 条 ===")
     for e in errors[:20]:

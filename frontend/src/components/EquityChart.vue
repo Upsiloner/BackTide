@@ -5,12 +5,14 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import * as echarts from 'echarts'
+import { isDark, chartPalette } from '../theme'
 
 const props = defineProps({ equity: { type: Object, required: true } })
 const chartRef = ref(null)
 let chart = null
 
 function buildOption() {
+  const c = chartPalette()
   const data = props.equity.data || []
   const dates = data.map((d) => d.date)
   const strategy = data.map((d) => d.equity)
@@ -19,17 +21,41 @@ function buildOption() {
 
   return {
     animation: false,
-    legend: { data: ['策略净值', '买入持有基准'] },
-    tooltip: { trigger: 'axis' },
+    legend: { data: ['策略净值', '买入持有基准'], textStyle: { color: c.text } },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: c.tooltipBg,
+      borderColor: c.tooltipBorder,
+      textStyle: { color: c.tooltipText },
+    },
     grid: { left: 80, right: 40, top: 40, bottom: 40 },
-    xAxis: { type: 'category', data: dates },
-    yAxis: { type: 'value', scale: true, name: '资产(元)' },
-    dataZoom: [{ type: 'inside' }, { type: 'slider', bottom: 0 }],
+    xAxis: {
+      type: 'category', data: dates,
+      axisLabel: { color: c.text },
+      axisLine: { lineStyle: { color: c.axis } },
+    },
+    yAxis: {
+      type: 'value', scale: true, name: '资产(元)',
+      nameTextStyle: { color: c.text },
+      axisLabel: { color: c.text },
+      splitLine: { lineStyle: { color: c.split } },
+    },
+    dataZoom: [
+      { type: 'inside' },
+      {
+        type: 'slider', bottom: 0,
+        backgroundColor: c.slider.bg,
+        borderColor: c.slider.border,
+        fillerColor: c.slider.fill,
+        handleStyle: { color: c.slider.handle },
+        textStyle: { color: c.slider.text },
+      },
+    ],
     series: [
       {
         name: '策略净值', type: 'line', data: strategy, showSymbol: false,
-        lineStyle: { width: 2, color: '#007a72' },
-        itemStyle: { color: '#007a72' },
+        lineStyle: { width: 2, color: c.primary },
+        itemStyle: { color: c.primary },
         areaStyle: { opacity: 0.08 },
         markLine: initial
           ? {
@@ -73,4 +99,5 @@ onUnmounted(() => {
 })
 
 watch(() => props.equity, render, { deep: true })
+watch(isDark, render)
 </script>

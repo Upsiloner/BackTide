@@ -50,6 +50,8 @@ def run_backtest(df, signals, bt_cfg):
 
     equity_data = []
     peak = initial
+    # 买入持有基准：首日收盘全仓买入并持有（纯价格收益，用于对照策略超额）
+    first_close = float(df["close"].iloc[0]) if len(df) > 0 else 0.0
 
     for _, row in df.iterrows():
         date = str(row["date"].date())
@@ -108,7 +110,13 @@ def run_backtest(df, signals, bt_cfg):
         equity = cash + shares * close
         peak = max(peak, equity)
         drawdown = (equity / peak - 1.0) if peak > 0 else 0.0
-        equity_data.append({"date": date, "equity": round(equity, 2), "drawdown": round(drawdown, 6)})
+        benchmark = (initial * close / first_close) if first_close > 0 else initial
+        equity_data.append({
+            "date": date,
+            "equity": round(equity, 2),
+            "drawdown": round(drawdown, 6),
+            "benchmark": round(benchmark, 2),
+        })
 
     stats = _compute_stats(equity_data, trades, initial, risk_free_rate)
     stats["skipped_buys"] = skipped_buys

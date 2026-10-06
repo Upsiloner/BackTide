@@ -12,6 +12,7 @@
   --text: #303133;
   --text-2: #5c6470;
   --muted: #8b93a1;
+  --fill: #f6f8fa;
 
   /* 主题色：暗青（覆盖 Element Plus 默认蓝 #409eff） */
   --el-color-primary: #007a72;
@@ -23,8 +24,32 @@
   --el-color-primary-dark-2: #00625b;
 
   /* 表格表头跟随中性色 */
-  --el-table-header-bg-color: #f6f8fa;
+  --el-table-header-bg-color: var(--fill);
   --el-table-header-text-color: #5c6470;
+}
+
+/* --------------------------------------------------------------------------
+   夜间模式：挂 class `dark` 到 <html>（与 Element Plus 深色变量协同）
+   -------------------------------------------------------------------------- */
+html.dark {
+  --bg: #0e141b;
+  --surface: #161d26;
+  --border: #2a3542;
+  --ink: #e6edf3;
+  --text: #c9d3dd;
+  --text-2: #9aa7b4;
+  --muted: #6e7c8a;
+  --fill: #1c2530;
+
+  --el-color-primary: #14b8a6;
+  --el-color-primary-light-3: #2dd4bf;
+  --el-color-primary-light-5: #0d9488;
+  --el-color-primary-light-7: #0f766e;
+  --el-color-primary-light-8: #115e59;
+  --el-color-primary-light-9: #14332f;
+  --el-color-primary-dark-2: #5eead4;
+
+  --el-table-header-text-color: #9aa7b4;
 }
 
 * {
@@ -52,9 +77,19 @@ body {
    页头：暗青标识 + 主标题
    -------------------------------------------------------------------------- */
 .app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   padding: 22px 2px 18px;
   margin-bottom: 20px;
   border-bottom: 1px solid var(--border);
+}
+
+.theme-switch {
+  flex: none;
+  display: flex;
+  align-items: center;
 }
 
 .app-header h1 {
@@ -122,6 +157,12 @@ body {
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+
+.target-select {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .control-item .label {
@@ -200,6 +241,20 @@ body {
   background: rgba(239, 35, 42, 0.06);
 }
 
+/* 表格放大：更大字体、更高行高（交易记录 / 自选扫描 / 标的配置） */
+.trade-table .el-table,
+.scan-panel .el-table,
+.config-panel .el-table {
+  font-size: 15px;
+}
+
+.trade-table .el-table .el-table__cell,
+.scan-panel .el-table .el-table__cell,
+.config-panel .el-table .el-table__cell {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
 .pagination {
   margin-top: 12px;
   justify-content: flex-end;
@@ -210,12 +265,12 @@ body {
    -------------------------------------------------------------------------- */
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 12px;
 }
 
 .stat-card {
-  background: #f6f8fa;
+  background: var(--fill);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 16px;
@@ -250,7 +305,7 @@ body {
   flex-wrap: wrap;
   padding: 14px 16px;
   border-radius: 8px;
-  background: #f6f8fa;
+  background: var(--fill);
   border-left: 4px solid var(--el-color-primary);
 }
 
@@ -292,7 +347,7 @@ body {
 /* 已过期信号置灰 */
 .signal-banner.past {
   border-left-color: #c0c4cc;
-  background: #f5f7fa;
+  background: var(--fill);
 }
 
 .signal-banner.past .signal-text {
@@ -412,9 +467,63 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* 建议买入的行高亮（红），其余保持默认/灰 */
+/* 总策略摘要（顶部） */
+.scan-strategy {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  background: var(--fill);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--el-color-primary);
+  border-radius: 8px;
+}
+
+.scan-strategy-title {
+  flex: none;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.6;
+}
+
+.scan-strategy-body {
+  flex: 1 1 420px;
+  min-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scan-strategy-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.scan-strategy-count {
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.scan-strategy-names {
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* 建议买入的行高亮（红），建议卖出（绿），其余保持默认/灰 */
 .el-table .scan-buy-row {
   background: rgba(239, 35, 42, 0.06);
+}
+
+.el-table .scan-sell-row {
+  background: rgba(20, 177, 67, 0.06);
 }
 
 /* --------------------------------------------------------------------------

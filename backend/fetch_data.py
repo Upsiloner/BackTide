@@ -6,6 +6,9 @@
 - 股票 : 东方财富 stock_zh_a_hist -> 腾讯 stock_zh_a_hist_tx -> 新浪 stock_zh_a_daily
 """
 
+import time
+from datetime import datetime
+
 import pandas as pd
 
 import config
@@ -107,9 +110,27 @@ _SOURCES = {
 }
 
 
-def fetch_daily(target, start_date, end_date, force_refresh=False):
+def _cache_is_fresh(cache_path, ttl_hours, require_today):
+    """缓存是否可用：文件在 TTL 内；require_today 时还要求已包含最新交易日数据。"""
+    try:
+        age_hours = (time.time() - cache_path.stat().st_mtime) / 3600.0
+    except OSError:
+        return False
+    if age_hours >= ttl_hours:
+        return False
+    if require_today:
+        try:
+            last_date = _read_cache(cache_path)["date"].max()
+            return last_date.date() >= datetime.now().date()
+        except Exception:
+            return False
+    return True
+
+
+def fetch_daily(target, start_date, end_date, force_refresh=False, require_today=False):
     """按标的类型获取日线数据，优先缓存；force_refresh 时强制刷新。
 
+    require_today=True（收盘后扫描场景）：缓存需已含最新交易日数据，否则重新拉取。
     返回 DataFrame，含列：date / open / close / high / low / volume。
     """
     code = target["code"]
@@ -118,8 +139,11 @@ def fetch_daily(target, start_date, end_date, force_refresh=False):
     cache_path = config.CACHE_DIR / f"{code}_daily.csv"
 
     if not force_refresh and cache_path.exists():
-        print(f"      命中本地缓存 {cache_path.name}")
-        return _read_cache(cache_path)
+        ttl_hours = float(config.DATA_CONFIG.get("cache_ttl_hours", 12))
+        if _cache_is_fresh(cache_path, ttl_hours, require_today):
+            print(f"      命中本地缓存 {cache_path.name}")
+            return _read_cache(cache_path)
+        print(f"      缓存 {cache_path.name} 已过期，重新拉取")
 
     errors = []
     df = None

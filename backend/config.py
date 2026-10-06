@@ -7,6 +7,8 @@
 """
 
 import json
+import os
+import tempfile
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -16,10 +18,11 @@ OVERRIDE_PATH = BASE_DIR / "config_override.json"
 TARGETS_PATH = BASE_DIR / "targets.json"   # 用户可编辑的标的列表（含策略/参数/资金）
 
 # ---------------------------------------------------------------------------
-# 标的池：type 为 etf / stock；strategy 指定默认策略；params 可覆盖策略参数。
-# 新增标的只需在此加一行（前端经 /api/config 自动读取，无需改前端）。
+# 出厂默认标的池（首次运行的种子）：type 为 etf / stock；strategy 指定默认策略；
+# params 可覆盖策略参数。真正的当前标的以 targets.json 为准（前端可增删改），
+# 两处不同是正常的：这里只用于首次初始化 targets.json 与「恢复默认」。
 # ---------------------------------------------------------------------------
-TARGETS = [
+DEFAULT_TARGETS = [
     {"code": "510880", "name": "华泰柏瑞红利ETF", "type": "etf", "strategy": "boll_revert"},
     {"code": "515180", "name": "易方达红利ETF", "type": "etf", "strategy": "boll_revert"},
     {"code": "513530", "name": "港股通红利ETF", "type": "etf", "strategy": "trend_filter"},
@@ -55,6 +58,7 @@ BACKTEST_CONFIG = {
 DATA_CONFIG = {
     "start_date": "20180101",  # akshare 要求 YYYYMMDD
     "end_date": "20500101",
+    "cache_ttl_hours": 12,     # 日线缓存有效期（小时），超时重新拉取
 }
 
 
@@ -71,23 +75,46 @@ def load_override():
 
 
 def load_targets():
-    """读取用户可编辑的标的列表（targets.json），首次运行用内置默认值初始化。"""
+    """读取用户可编辑的标的列表（targets.json），首次运行用出厂默认值初始化。
+
+    targets.json 是当前标的的唯一事实来源；DEFAULT_TARGETS 仅为出厂种子，
+    仅在 targets.json 不存在时用于初始化（「恢复默认」= 回到 DEFAULT_TARGETS）。
+    """
     if not TARGETS_PATH.exists():
-        save_targets(TARGETS)
+        save_targets(DEFAULT_TARGETS)
     try:
         data = json.loads(TARGETS_PATH.read_text(encoding="utf-8"))
         if isinstance(data, list):
             return data
     except (json.JSONDecodeError, OSError):
         pass
-    return list(TARGETS)
+    return list(DEFAULT_TARGETS)
 
 
 def save_targets(targets):
     """把标的列表写回 targets.json（由前端配置页 / 插件调用）。"""
-    TARGETS_PATH.write_text(
-        json.dumps(targets, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    atomic_write_json(TARGETS_PATH, targets)
+
+
+def atomic_write_text(path, text):
+    """原子写文本文件：先写临时文件再 rename，避免并发读时读到半截内容。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def atomic_write_json(path, obj):
+    """原子写 JSON 文件（统一缩进与 NaN 处理）。"""
+    atomic_write_text(path, json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False))
 
 
 def get_target(code):

@@ -23,7 +23,7 @@ def build_config():
         })
     return {
         "targets": config.load_targets(),
-        "default_targets": config.TARGETS,
+        "default_targets": config.DEFAULT_TARGETS,
         "strategies": strategies,
         "default_target": config.DEFAULT_TARGET,
         "default_strategy": config.DEFAULT_STRATEGY,
