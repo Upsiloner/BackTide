@@ -37,6 +37,9 @@
       <el-table-column label="策略" width="150">
         <template #default="{ row }">{{ strategyLabel(row.strategy) }}</template>
       </el-table-column>
+      <el-table-column label="持仓依据" width="110">
+        <template #default="{ row }">{{ row.position_mode === 'actual' ? '实际持仓' : '策略模拟' }}</template>
+      </el-table-column>
       <el-table-column label="参数" min-width="220">
         <template #default="{ row }">
           <span class="param-summary">{{ paramsSummary(row) }}</span>
@@ -101,6 +104,20 @@
             </el-select>
             <div class="form-hint">{{ currentFormStrategyDesc }}</div>
           </el-form-item>
+          <el-form-item label="持仓依据">
+            <el-radio-group v-model="form.position_mode">
+              <el-radio-button value="strategy">策略模拟</el-radio-button>
+              <el-radio-button value="actual">实际持仓</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <template v-if="form.position_mode === 'actual'">
+            <el-form-item label="持有数量">
+              <el-input-number v-model="form.position_shares" :min="0" :step="100" :precision="0" :controls="false" style="width: 100%" />
+            </el-form-item>
+            <el-form-item label="持仓均价">
+              <el-input-number v-model="form.position_cost" :min="0" :step="0.01" :precision="3" :controls="false" style="width: 100%" />
+            </el-form-item>
+          </template>
           <el-form-item v-for="p in formSchema" :key="p.key" :label="p.label">
             <el-input-number
               v-model="form.params[p.key]"
@@ -156,7 +173,7 @@ const codeResolved = ref(false)
 const searching = ref(false)
 const form = reactive({
   code: '', name: '', type: 'stock', strategy: 'dual_ma',
-  params: {}, initial_capital: 40000,
+  params: {}, initial_capital: 40000, position_mode: 'strategy', position_shares: 0, position_cost: 0,
 })
 
 const filtered = computed(() => {
@@ -201,6 +218,9 @@ function openAdd() {
   form.type = 'stock'
   form.strategy = strategies.value[0]?.name || 'dual_ma'
   form.initial_capital = backtest.value.initial_capital ?? 40000
+  form.position_mode = 'strategy'
+  form.position_shares = 0
+  form.position_cost = 0
   setFormParams(form.strategy)
   codeResolved.value = false
   searching.value = false
@@ -214,6 +234,9 @@ function openEdit(row) {
   form.type = row.type || 'stock'
   form.strategy = row.strategy || 'dual_ma'
   form.initial_capital = row.initial_capital ?? backtest.value.initial_capital ?? 40000
+  form.position_mode = row.position_mode === 'actual' ? 'actual' : 'strategy'
+  form.position_shares = Number(row.position_shares ?? 0)
+  form.position_cost = Number(row.position_cost ?? 0)
   setFormParams(form.strategy, row.params)
   codeResolved.value = true
   searching.value = false
@@ -281,6 +304,9 @@ function confirmDialog() {
     strategy: form.strategy,
     params: { ...form.params },
     initial_capital: form.initial_capital,
+    position_mode: form.position_mode,
+    position_shares: Number(form.position_shares || 0),
+    position_cost: Number(form.position_cost || 0),
     favorite: editing.value ? !!editing.value.favorite : false,
   }
   if (editing.value) {

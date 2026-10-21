@@ -31,6 +31,8 @@ def _trade_calendar():
 
 
 def build_config():
+    targets = config.load_targets()
+    default_target = config.default_target_code()
     strategies = []
     for name, cls in STRATEGY_REGISTRY.items():
         strategies.append({
@@ -41,12 +43,13 @@ def build_config():
             "param_schema": cls.param_schema,
         })
     return {
-        "targets": config.load_targets(),
+        "targets": targets,
         "default_targets": config.DEFAULT_TARGETS,
         "strategies": strategies,
-        "default_target": config.DEFAULT_TARGET,
+        "default_target": default_target,
         "default_strategy": config.DEFAULT_STRATEGY,
         "backtest": config.BACKTEST_CONFIG,
+        "type_config": config.TYPE_CONFIG,
         "trade_calendar": _trade_calendar(),
     }
 

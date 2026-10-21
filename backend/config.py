@@ -2,8 +2,8 @@
 """集中配置：标的池、策略映射、回测参数、数据参数与参数覆盖。
 
 标的与策略"一一对应"：每个标的的 strategy 字段指定其默认策略；前端可临时覆盖。
-覆盖文件 config_override.json 格式：
-    {"strategy": "trend_filter", "params": {...}, "initial_capital": 100000}
+临时覆盖按标的隔离，格式：
+    {"targets": {"510880": {"strategy": "trend_filter", "params": {...}}}}
 """
 
 import json
@@ -46,7 +46,7 @@ TYPE_CONFIG = {
 BACKTEST_CONFIG = {
     "initial_capital": 40000,      # 初始资金
     "commission_rate": 0.000075,   # 佣金万 0.75
-    "min_commission": 0,           # 免最低佣金（免 5）
+    "min_commission": 5,           # 每笔最低佣金按 5 元估算；实际费率请按券商调整
     "slippage": 0.001,             # 滑点 0.1%
     "risk_free_rate": 0.02,        # 无风险利率（年化，用于夏普）
     "max_position": 0.95,          # 最大仓位占比
@@ -62,14 +62,21 @@ DATA_CONFIG = {
 }
 
 
-def load_override():
-    """读取 config_override.json（前端"重新计算"写入）。"""
+def load_override(code=None):
+    """读取指定标的的临时覆盖，避免不同标的共用一组参数。"""
     if not OVERRIDE_PATH.exists():
         return {}
     try:
         with open(OVERRIDE_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            return {}
+        targets = data.get("targets")
+        if not isinstance(targets, dict):
+            # 旧格式没有标的身份，无法安全归属，避免重启时串用。
+            return {}
+        value = targets.get(str(code), {}) if code is not None else {}
+        return value if isinstance(value, dict) else {}
     except (json.JSONDecodeError, OSError):
         return {}
 
@@ -122,6 +129,14 @@ def get_target(code):
     return next((t for t in load_targets() if t["code"] == code), None)
 
 
+def default_target_code():
+    """默认分析标的与前端首次显示的自选顺序一致。"""
+    targets = load_targets()
+    favorites = [t for t in targets if t.get("favorite")]
+    pool = favorites or targets
+    return (pool[0].get("code") if pool else None) or DEFAULT_TARGET
+
+
 def resolve_strategy_name(target, override):
     """策略名解析：override.strategy > target.strategy > DEFAULT_STRATEGY。"""
     return override.get("strategy") or (target.get("strategy") if target else None) or DEFAULT_STRATEGY
@@ -143,3 +158,16 @@ def resolve_backtest(target=None):
     if target and target.get("initial_capital"):
         cfg["initial_capital"] = float(target["initial_capital"])
     return cfg
+
+
+def resolve_target_params(target, strategy_name, override):
+    """解析当前策略参数，忽略不属于该策略的旧参数。"""
+    from strategy import STRATEGY_REGISTRY
+
+    defaults = STRATEGY_REGISTRY[strategy_name].default_params
+    merged = dict(defaults)
+    if target and target.get("strategy") == strategy_name and target.get("params"):
+        merged.update({k: v for k, v in target["params"].items() if k in defaults})
+    if override.get("params"):
+        merged.update({k: v for k, v in override["params"].items() if k in defaults})
+    return merged

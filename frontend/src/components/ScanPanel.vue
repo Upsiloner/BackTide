@@ -48,8 +48,16 @@
       title="尚未标记自选。请先到「标的配置」给标的点亮星标，本页将自动分析这些自选。"
     />
 
+    <el-alert
+      v-if="notReadyCount > 0"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="`有 ${notReadyCount} 个标的当日行情尚未发布，本次结果不完整，请稍后重新分析。`"
+    />
+
     <el-table
-      v-else-if="results.length"
+      v-if="results.length"
       :data="results"
       border
       :row-class-name="rowClassName"
@@ -69,6 +77,11 @@
       <el-table-column prop="last_close" label="最新收盘" width="100" align="right">
         <template #default="{ row }">{{ row.last_close ?? '-' }}</template>
       </el-table-column>
+      <el-table-column prop="data_date" label="数据日期" width="110" />
+      <el-table-column prop="data_source" label="数据源" width="100" />
+      <el-table-column prop="adjustment" label="复权口径" width="100" />
+      <el-table-column prop="data_fetched_at" label="行情抓取时间" width="165" />
+      <el-table-column prop="position_source" label="持仓依据" width="100" />
       <el-table-column label="建议" width="130" align="center">
         <template #default="{ row }">
           <el-tag :type="actionType(row.action)" effect="dark" size="small">
@@ -79,7 +92,7 @@
       <el-table-column prop="reason" label="说明" min-width="220" />
     </el-table>
 
-    <el-empty v-else description="暂无扫描结果，点击「手动全量分析」开始" :image-size="80" />
+    <el-empty v-if="!results.length" description="暂无扫描结果，点击「手动全量分析」开始" :image-size="80" />
   </div>
 </template>
 
@@ -99,6 +112,7 @@ const buyCount = computed(() => results.value.filter((r) => r.action === 'buy').
 const sellCount = computed(() => results.value.filter((r) => r.action === 'sell').length)
 const buyList = computed(() => results.value.filter((r) => r.action === 'buy'))
 const sellList = computed(() => results.value.filter((r) => r.action === 'sell'))
+const notReadyCount = computed(() => results.value.filter((r) => r.action === 'not_ready').length)
 const dataDate = computed(
   () => results.value.map((r) => r.data_date).filter(Boolean).sort().pop() || null,
 )
@@ -135,16 +149,17 @@ function formatTime(iso) {
 }
 
 function actionText(a) {
-  return { buy: '建议买入', sell: '建议卖出', hold: '持有中', none: '不买', error: '出错' }[a] || a
+  return { buy: '建议买入', sell: '建议卖出', hold: '持有中', none: '不买', not_ready: '数据未就绪', error: '出错' }[a] || a
 }
 
 function actionType(a) {
-  return { buy: 'danger', sell: 'success', hold: 'info', none: 'info', error: 'warning' }[a] || 'info'
+  return { buy: 'danger', sell: 'success', hold: 'info', none: 'info', not_ready: 'warning', error: 'warning' }[a] || 'info'
 }
 
 function rowClassName({ row }) {
   if (row.action === 'buy') return 'scan-buy-row'
   if (row.action === 'sell') return 'scan-sell-row'
+  if (row.action === 'not_ready') return 'scan-not-ready-row'
   return ''
 }
 

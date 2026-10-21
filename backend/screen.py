@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""批量筛选：对候选股票/ETF × 全部策略跑回测，按年化收益排序输出推荐。
+"""批量筛选：比较候选股票/ETF × 内置策略，按开发样本和验证窗口筛选。
 
 用法：
     python screen.py [--top N] [--min-trades K] [--min-years Y] [--min-oos R]
@@ -7,9 +7,9 @@
 
 说明：
     - 数据优先走本地缓存（backend/cache/*_daily.csv），未缓存则拉取；--refresh 强制刷新。
-    - 每个标的跑全部 5 个策略，统计年化/回撤/胜率/交易次数，按年化收益排序。
-    - 默认强制"样本外（最近2年）年化为正"（--min-oos 0），避免只看全样本拟合；
-      --walk-forward 改为按逐年正收益占比排序。
+    - 留出最后一年，仅报告表现，不参与策略排名和筛选。
+    - 倒数第 3 至第 1 年为验证窗口，之前为开发样本；指标使用完整历史预热后再切分。
+    - 默认要求验证窗口收益为正；--walk-forward 按开发样本逐年正收益占比排序。
     - 输出 JSON 到 output/screen.json，并打印排名表。
 """
 
@@ -26,8 +26,9 @@ from strategy import STRATEGY_REGISTRY
 # 统一筛选资金（避免高价股整手买不起导致失真；年化收益 % 基本与资金无关）
 SCREEN_CAPITAL = 200000
 
-# 样本外窗口（年）：用最近一段数据检验策略是否只是"拟合了历史"，而非真正有效
-OOS_YEARS = 2.0
+# 验证窗口和最终留出期长度。策略参数固定为默认值，筛选仍存在多重比较偏差。
+VALIDATION_YEARS = 2.0
+HOLDOUT_YEARS = 1.0
 
 # ---------------------------------------------------------------------------
 # 候选池：宽基 / 行业 / 风格 / 红利 / 港美股 ETF + 各行业龙头股票
@@ -104,16 +105,17 @@ UNIVERSE = [
 ]
 
 
-def _run_oos(df, signals, bt_cfg, oos_start):
-    """在 oos_start 之后重放回测，检验最近期的样本外表现。
+def _run_oos(df, strategy, bt_cfg, oos_start, oos_end=None):
+    """在独立日期窗口从空仓重放信号，避免窗口外交易进入该窗口收益。"""
 
-    信号已在全样本上预热生成，只按执行日切窗口，避免截断数据导致指标失真。
-    窗口起点若恰逢持仓中，本窗口按空仓起算（walk-forward 的常见近似）。
-    """
-    win_df = df[df["date"] >= pd.Timestamp(oos_start)].reset_index(drop=True)
-    win_sigs = [s for s in signals if s["exec_date"] >= oos_start]
+    win_df = df[df["date"] >= pd.Timestamp(oos_start)]
+    if oos_end:
+        win_df = win_df[win_df["date"] < pd.Timestamp(oos_end)]
+    win_df = win_df.reset_index(drop=True)
     if win_df.empty:
         return None
+    # 指标列已在全量历史上预热；从窗口首日重置仓位并独立生成信号。
+    win_sigs = strategy.generate_signals(win_df)
     _, _, _, oos_stats = run_backtest(win_df, win_sigs, bt_cfg)
     return oos_stats
 
@@ -151,7 +153,7 @@ def _wf_metrics(equity_data):
 
 
 def screen_target(target, strategy_name, refresh=False):
-    """对单个标的 × 单个策略回测，返回 (stats, years, oos_stats, wf)。"""
+    """返回全历史摘要、验证摘要、开发期 walk-forward、留出期表现及窗口边界。"""
     strat_cls = STRATEGY_REGISTRY[strategy_name]
     strategy = strat_cls(dict(strat_cls.default_params))
     df = fetch_daily(
@@ -164,24 +166,37 @@ def screen_target(target, strategy_name, refresh=False):
     bt_cfg = config.resolve_backtest(target)
     bt_cfg["initial_capital"] = SCREEN_CAPITAL
     bt_cfg["stamp_tax"] = config.TYPE_CONFIG.get(target.get("type", "etf"), {}).get("stamp_tax", 0.0)
+    bt_cfg["lot_size"] = 200 if target["code"].startswith(("688", "689")) else 100
     _, equity_data, _, stats = run_backtest(df, signals, bt_cfg)
 
-    years = stats.get("total_days", 0) / 252.0
-    oos_start = (df["date"].iloc[-1] - pd.DateOffset(years=OOS_YEARS)).strftime("%Y-%m-%d")
-    oos_stats = _run_oos(df, signals, bt_cfg, oos_start)
-    wf = _wf_metrics(equity_data)
-    return stats, years, oos_stats, wf
+    last_date = df["date"].iloc[-1]
+    holdout_start = (last_date - pd.DateOffset(years=HOLDOUT_YEARS)).strftime("%Y-%m-%d")
+    validation_start = (last_date - pd.DateOffset(years=HOLDOUT_YEARS + VALIDATION_YEARS)).strftime("%Y-%m-%d")
+    validation = _run_oos(df, strategy, bt_cfg, validation_start, holdout_start)
+    holdout = _run_oos(df, strategy, bt_cfg, holdout_start)
+    development_df = df[df["date"] < pd.Timestamp(holdout_start)].reset_index(drop=True)
+    development_signals = strategy.generate_signals(development_df)
+    _, development_equity, _, development_stats = run_backtest(development_df, development_signals, bt_cfg)
+    years = development_stats.get("total_days", 0) / 252.0
+    wf = _wf_metrics(development_equity)
+    windows = {
+        "validation_start": validation_start,
+        "validation_end": holdout_start,
+        "holdout_start": holdout_start,
+        "holdout_end": last_date.strftime("%Y-%m-%d"),
+    }
+    return stats, years, validation, wf, holdout, windows, development_stats
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--top", type=int, default=30)
     ap.add_argument("--min-trades", type=int, default=3)
-    ap.add_argument("--min-years", type=float, default=2.0)
+    ap.add_argument("--min-years", type=float, default=5.0)
     ap.add_argument("--refresh", action="store_true")
-    ap.add_argument("--oos", action="store_true", help="按样本外（最近2年）年化收益排序")
+    ap.add_argument("--oos", action="store_true", help="按验证窗口年化收益排序；最终留出窗口只报告、不参与排序")
     ap.add_argument("--min-oos", type=float, default=0.0,
-                    help="样本外年化收益下限（默认 0=强制样本外为正；设 -1 关闭）")
+                    help="验证窗口年化收益下限（默认 0；设 -1 关闭）")
     ap.add_argument("--walk-forward", action="store_true",
                     help="按 walk-forward 跨期稳健性排序（正收益年份占比 → 年均收益）")
     args = ap.parse_args()
@@ -196,7 +211,7 @@ def main():
         for sname in strategy_names:
             done += 1
             try:
-                stats, years, oos_stats, wf = screen_target(t, sname, refresh=args.refresh)
+                stats, years, validation, wf, holdout, windows, development = screen_target(t, sname, refresh=args.refresh)
                 rows.append({
                     "code": t["code"], "name": t["name"], "type": t["type"],
                     "strategy": sname, "strategy_label": STRATEGY_REGISTRY[sname].label,
@@ -206,11 +221,16 @@ def main():
                     "max_drawdown": stats["max_drawdown"],
                     "win_rate": stats["win_rate"],
                     "trade_count": stats["trade_count"],
+                    "development_trade_count": development["trade_count"],
                     "sharpe": stats["sharpe"],
-                    "oos_annual_return": oos_stats["annual_return"] if oos_stats else None,
-                    "oos_total_return": oos_stats["total_return"] if oos_stats else None,
-                    "oos_max_drawdown": oos_stats["max_drawdown"] if oos_stats else None,
-                    "oos_trade_count": oos_stats["trade_count"] if oos_stats else 0,
+                    "oos_annual_return": validation["annual_return"] if validation else None,
+                    "oos_total_return": validation["total_return"] if validation else None,
+                    "oos_max_drawdown": validation["max_drawdown"] if validation else None,
+                    "oos_trade_count": validation["trade_count"] if validation else 0,
+                    "holdout_annual_return": holdout["annual_return"] if holdout else None,
+                    "holdout_max_drawdown": holdout["max_drawdown"] if holdout else None,
+                    "holdout_trade_count": holdout["trade_count"] if holdout else 0,
+                    **windows,
                     "wf_years": wf["wf_years"],
                     "wf_positive_years": wf["wf_positive_years"],
                     "wf_positive_ratio": wf["wf_positive_ratio"],
@@ -224,9 +244,9 @@ def main():
 
     # 过滤：足够的交易次数与历史长度，避免小样本/过拟合
     base = [r for r in rows
-            if r["trade_count"] >= args.min_trades and r["years"] >= args.min_years]
+            if r["development_trade_count"] >= args.min_trades and r["years"] >= args.min_years]
 
-    # 默认强制样本外为正（--min-oos 可调/关闭），避免只看全样本拟合
+    # 按验证窗口过滤；最后一年留出窗口仅报告，绝不用于排名或筛选。
     excluded_oos = [r for r in base
                     if r["oos_annual_return"] is not None and r["oos_annual_return"] <= args.min_oos]
     valid = [r for r in base
@@ -239,7 +259,7 @@ def main():
     elif args.oos:
         valid.sort(key=lambda r: r["oos_annual_return"], reverse=True)
     else:
-        valid.sort(key=lambda r: r["annual_return"], reverse=True)
+        valid.sort(key=lambda r: r["oos_annual_return"], reverse=True)
 
     payload = {"rows": rows, "errors": errors}
     config.atomic_write_json(config.OUTPUT_DIR / "screen.json", payload)
@@ -251,15 +271,16 @@ def main():
     if args.walk_forward:
         sort_label = "Walk-Forward 稳健性"
     elif args.oos:
-        sort_label = "样本外(OOS)年化"
+        sort_label = "验证窗口年化"
     else:
-        sort_label = "全样本年化"
-    filter_desc = f"交易≥{args.min_trades}次、历史≥{args.min_years}年、样本外年化>{args.min_oos*100:.0f}%"
+        sort_label = "验证窗口年化"
+    filter_desc = f"交易≥{args.min_trades}次、历史≥{args.min_years}年、验证年化>{args.min_oos*100:.0f}%"
     print(f"\n=== 综合{sort_label} TOP{args.top}（筛选：{filter_desc}）===")
-    print(f"{'代码':<8}{'名称':<16}{'类型':<5}{'策略':<16}{'年化':>9}{'总收益':>9}{'最大回撤':>9}{'胜率':>8}{'交易':>5}{'夏普':>7}{'年数':>6}{'OOS年化':>9}{'OOS交易':>7}{'WF正年':>7}{'WF最差':>8}")
+    print(f"{'代码':<8}{'名称':<16}{'类型':<5}{'策略':<16}{'年化':>9}{'总收益':>9}{'最大回撤':>9}{'胜率':>8}{'交易':>5}{'夏普':>7}{'年数':>6}{'验证年化':>9}{'留出年化':>9}{'WF正年':>7}{'WF最差':>8}")
     for r in valid[:args.top]:
         oos_ar = r["oos_annual_return"]
         oos_ar_s = f"{oos_ar*100:>8.1f}%" if oos_ar is not None else "      --"
+        holdout_s = f"{r['holdout_annual_return']*100:>8.1f}%" if r["holdout_annual_return"] is not None else "      --"
         wf_s = f"{r['wf_positive_years']}/{r['wf_years']}"
         wf_w = r["wf_worst_year"]
         wf_w_s = f"{wf_w*100:>7.1f}%" if wf_w is not None else "     --"
@@ -268,31 +289,31 @@ def main():
             f"{r['annual_return']*100:>8.1f}%{r['total_return']*100:>8.1f}%"
             f"{r['max_drawdown']*100:>8.1f}%{r['win_rate']*100:>7.1f}%"
             f"{r['trade_count']:>5}{(r['sharpe'] if r['sharpe'] is not None else 0):>7.2f}{r['years']:>6.1f}"
-            f"{oos_ar_s}{r['oos_trade_count']:>7}{wf_s:>7}{wf_w_s:>8}"
+            f"{oos_ar_s}{holdout_s}{wf_s:>7}{wf_w_s:>8}"
         )
 
-    # 因样本外为负/不达标而被过滤的组合：全样本看起来不错、样本外转亏 → 过拟合嫌疑
+    # 验证窗口未达标的候选；最后一年留出结果不会影响此过滤。
     if excluded_oos:
-        print(f"\n=== ⚠ 已过滤（样本外年化 ≤ {args.min_oos*100:.0f}%）：全样本年化 → 样本外年化 ===")
+        print(f"\n=== ⚠ 已过滤（验证窗口年化 ≤ {args.min_oos*100:.0f}%）：全样本 → 验证窗口 ===")
         for r in sorted(excluded_oos, key=lambda r: r["annual_return"], reverse=True)[:15]:
             oos = r["oos_annual_return"]
             print(f"  {r['code']} {r['name']:<14} {r['strategy']:<12} "
-                  f"全样本年化 {r['annual_return']*100:>7.1f}%  →  OOS年化 {(oos*100 if oos is not None else 0):>7.1f}%")
+                  f"全历史年化 {r['annual_return']*100:>7.1f}%  →  验证年化 {(oos*100 if oos is not None else 0):>7.1f}%")
 
-    print("\n=== 各策略最佳标的（按全样本年化，附样本外年化 / WF正年）===")
+    print("\n=== 各策略候选（按验证窗口年化，附留出期 / WF正年）===")
     for sname in strategy_names:
         cand = [r for r in valid if r["strategy"] == sname]
-        cand.sort(key=lambda r: r["annual_return"], reverse=True)
+        cand.sort(key=lambda r: r["oos_annual_return"], reverse=True)
         print(f"\n[{STRATEGY_REGISTRY[sname].label}]")
         if not cand:
-            print("  （无样本外为正的组合）")
+            print("  （无验证窗口收益为正的组合）")
         for r in cand[:5]:
             oos = r["oos_annual_return"]
             oos_s = f"{oos*100:>7.1f}%" if oos is not None else "     --"
             print(
                 f"  {r['code']} {r['name']:<14} 年化 {r['annual_return']*100:>7.1f}%  "
                 f"回撤 {r['max_drawdown']*100:>6.1f}%  胜率 {r['win_rate']*100:>5.1f}%  "
-                f"交易 {r['trade_count']:>3} 次  OOS年化 {oos_s}  WF {r['wf_positive_years']}/{r['wf_years']}"
+                f"交易 {r['trade_count']:>3} 次  验证年化 {oos_s}  WF {r['wf_positive_years']}/{r['wf_years']}"
             )
 
 

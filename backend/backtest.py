@@ -35,6 +35,7 @@ def run_backtest(df, signals, bt_cfg):
     stamp_tax = float(bt_cfg.get("stamp_tax", 0.0))
     risk_free_rate = float(bt_cfg.get("risk_free_rate", 0.02))
     max_position = float(bt_cfg.get("max_position", 0.95))
+    lot_size = max(1, int(bt_cfg.get("lot_size", 100)))
 
     # 以 T+1 执行日为键，便于逐日匹配
     sig_by_exec = {}
@@ -47,6 +48,8 @@ def run_backtest(df, signals, bt_cfg):
     final_signals = []
     skipped_buys = 0
     open_trade = None
+    total_commission = 0.0
+    total_tax = 0.0
 
     equity_data = []
     peak = initial
@@ -63,11 +66,12 @@ def run_backtest(df, signals, bt_cfg):
                 price = sig["price"] * (1.0 + slippage)
                 budget = cash * max_position
                 raw = budget / (price * (1.0 + commission_rate))
-                shares = int(raw // 100 * 100)          # 整手取整
+                shares = int(raw // lot_size * lot_size)
                 if shares > 0:
                     cost = price * shares
                     commission = max(min_commission, cost * commission_rate)
                     cash -= cost + commission
+                    total_commission += commission
                     open_trade = {
                         "code": None, "buy_date": date,
                         "buy_price": round(price, 4), "shares": shares,
@@ -85,6 +89,8 @@ def run_backtest(df, signals, bt_cfg):
                 proceeds = price * shares
                 commission = max(min_commission, proceeds * commission_rate)
                 tax = proceeds * stamp_tax
+                total_commission += commission
+                total_tax += tax
                 cash += proceeds - commission - tax
                 trade = dict(open_trade or {})
                 trade.update({
@@ -120,6 +126,23 @@ def run_backtest(df, signals, bt_cfg):
 
     stats = _compute_stats(equity_data, trades, initial, risk_free_rate)
     stats["skipped_buys"] = skipped_buys
+    stats["total_commission"] = round(total_commission, 2)
+    stats["total_stamp_tax"] = round(total_tax, 2)
+    stats["benchmark_return"] = round(equity_data[-1]["benchmark"] / initial - 1, 6) if equity_data else 0.0
+    stats["excess_return"] = round(stats["total_return"] - stats["benchmark_return"], 6)
+    if open_trade and shares:
+        mark = float(df["close"].iloc[-1])
+        stats["open_position"] = {
+            "buy_date": open_trade["buy_date"], "shares": shares,
+            "buy_price": open_trade["buy_price"], "mark_price": round(mark, 4),
+            "market_value": round(shares * mark, 2),
+            "unrealized_profit": round(shares * mark - (open_trade["buy_price"] * shares + open_trade["buy_commission"]), 2),
+            "estimated_exit_commission": round(max(min_commission, shares * mark * commission_rate), 2),
+            "estimated_exit_tax": round(shares * mark * stamp_tax, 2),
+        }
+    else:
+        stats["open_position"] = None
+    stats["drawdown_basis"] = "日收盘估值，不含盘中回撤"
     return trades, equity_data, final_signals, stats
 
 
@@ -136,7 +159,9 @@ def _compute_stats(equity_data, trades, initial, risk_free_rate):
     final_equity = equity_data[-1]["equity"]
     total_return = final_equity / initial - 1.0
     total_days = n
-    annual_return = (1.0 + total_return) ** (252.0 / total_days) - 1.0 if total_days > 0 and total_return > -1 else 0.0
+    intervals = max(n - 1, 0)
+    annual_return = ((1.0 + total_return) ** (252.0 / intervals) - 1.0
+                     if intervals > 0 and total_return > -1 else (-1.0 if total_return <= -1 else 0.0))
     max_drawdown = min((d["drawdown"] for d in equity_data), default=0.0)
 
     # 收益序列（日收益率）

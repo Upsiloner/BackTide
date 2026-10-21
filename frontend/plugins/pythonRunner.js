@@ -62,7 +62,54 @@ function isOutputFresh() {
       return false
     }
   }
-  return true
+  try {
+    const k = JSON.parse(fs.readFileSync(path.join(OUTPUT_DIR, 'kline.json'), 'utf-8'))
+    if (!configCache || !k.run_id || k.data_stale || k.code !== configCache.default_target) return false
+    const latestExpected = latestExpectedTradingDate()
+    if (latestExpected && k.data_date < latestExpected) return false
+    const target = (configCache.targets || []).find((t) => t.code === k.code)
+    let saved = {}
+    try { saved = JSON.parse(fs.readFileSync(OVERRIDE_PATH, 'utf-8')) } catch { saved = {} }
+    const override = saved?.targets?.[k.code] || {}
+    const strategy = override.strategy || target?.strategy || configCache.default_strategy
+    const definition = (configCache.strategies || []).find((s) => s.name === strategy)
+    if (k.strategy !== strategy || !definition) return false
+    const params = { ...(definition.default_params || {}) }
+    const allowed = new Set(Object.keys(params))
+    if (target?.strategy === strategy) {
+      for (const [key, value] of Object.entries(target.params || {})) if (allowed.has(key)) params[key] = value
+    }
+    for (const [key, value] of Object.entries(override.params || {})) if (allowed.has(key)) params[key] = value
+    const normalize = (obj) => JSON.stringify(Object.fromEntries(Object.entries(obj || {}).sort(([a], [b]) => a.localeCompare(b))))
+    const capital = Number(target?.initial_capital ?? configCache.backtest?.initial_capital ?? 40000)
+    const backtest = configCache.backtest || {}
+    const expectedExecution = {
+      commission_rate: Number(backtest.commission_rate),
+      minimum_commission: Number(backtest.min_commission),
+      slippage: Number(backtest.slippage),
+      stamp_tax: Number(configCache.type_config?.[target?.type || 'etf']?.stamp_tax ?? 0),
+      buy_lot_size: k.code.startsWith('688') || k.code.startsWith('689') ? 200 : 100,
+      max_position: Number(backtest.max_position),
+      risk_free_rate: Number(backtest.risk_free_rate),
+      fill_rule: '收盘信号次日开盘，固定比例滑点；未模拟涨跌停排队和成交量冲击',
+    }
+    return normalize(k.params) === normalize(params) && Number(k.initial_capital) === capital &&
+      normalize(k.execution_assumptions) === normalize(expectedExecution)
+  } catch {
+    return false
+  }
+}
+
+function latestExpectedTradingDate() {
+  const dates = configCache?.trade_calendar
+  if (!Array.isArray(dates) || !dates.length) return null
+  const today = localDateStr(new Date())
+  let index = -1
+  for (let i = 0; i < dates.length && dates[i] <= today; i++) index = i
+  if (index < 0) return null
+  const now = new Date()
+  if (dates[index] === today && now.getHours() < 15) index -= 1
+  return index >= 0 ? dates[index] : null
 }
 
 /** 探测 Python 命令：Windows 优先 python 再 py -3；其他平台优先 python3 再 python。 */
@@ -213,23 +260,52 @@ function runScan() {
     })
 }
 
-/** 今日是否已扫描过（以 scan.json 的生成日期为准，本地日期）。 */
+/** 运行共享现金的自选组合回测。 */
+function runPortfolio() {
+  if (!tryStartPython()) return Promise.resolve(null)
+  return spawnPython('portfolio.py', ['--force'], { logPrefix: 'portfolio' })
+    .then(({ code, stderr }) => {
+      endPython()
+      if (code !== 0) throw new Error(stderr.trim() || `组合回测退出码 ${code}`)
+      return JSON.parse(fs.readFileSync(path.join(OUTPUT_DIR, 'portfolio.json'), 'utf-8'))
+    })
+    .catch((err) => {
+      endPython()
+      throw err
+    })
+}
+
+/** 今日收盘扫描是否已完成（以 scan.json 的生成日期/时间为准，本地时间）。
+ *  收盘（15:00）前生成的扫描基于上一交易日，不算"今日收盘"已完成；
+ *  数据未就绪（not_ready）同样视为未完成，允许稍后重扫补全。 */
 function scanDoneToday() {
   try {
     const d = JSON.parse(fs.readFileSync(SCAN_PATH, 'utf-8'))
     const g = d && d.generated_at
-    return !!g && g.slice(0, 10) === localDateStr(new Date())
+    if (!g) return false
+    const isToday = g.slice(0, 10) === localDateStr(new Date())
+    if (!isToday) return false
+    // 收盘前生成的扫描基于上一交易日，收盘后仍需重扫获取当日收盘价
+    const hour = parseInt(g.slice(11, 13), 10)
+    if (Number.isFinite(hour) && hour < 15) return false
+    // 当日行情尚未发布时不算完成，稍后重扫补全
+    const incomplete = d && Array.isArray(d.results)
+      ? d.results.some((r) => r.action === 'not_ready')
+      : false
+    return !incomplete
   } catch {
     return false
   }
 }
 
-/** 自动扫描：工作日 15:05 后，若今日尚未扫描则触发一次。 */
+/** 自动扫描：工作日 15:05 后、18:00 前，若今日尚未完整扫描则触发（未就绪时每分钟重试补全）。 */
 function maybeAutoScan() {
   const now = new Date()
   const day = now.getDay()
   if (day === 0 || day === 6) return
-  if (now.getHours() * 100 + now.getMinutes() < 1505) return
+  const hhmm = now.getHours() * 100 + now.getMinutes()
+  if (hhmm < 1505) return
+  if (hhmm >= 1800) return
   if (scanDoneToday()) return
   console.log('[scan] 收盘后自动扫描自选 ...')
   runScan()
@@ -385,14 +461,17 @@ export default function pythonRunner() {
           }
           return readBody(req).then(async (body) => {
             try {
+              const code = String(body?.code || configCache?.default_target || '')
+              const saved = (() => {
+                try { return JSON.parse(fs.readFileSync(OVERRIDE_PATH, 'utf-8')) } catch { return {} }
+              })()
+              const targets = { ...(saved?.targets || {}) }
               const override = {}
               if (body && body.strategy) override.strategy = body.strategy
               if (body && body.params && Object.keys(body.params).length) override.params = body.params
-              if (Object.keys(override).length) {
-                writeJsonAtomic(OVERRIDE_PATH, override)
-              } else if (fs.existsSync(OVERRIDE_PATH)) {
-                fs.rmSync(OVERRIDE_PATH) // 未传参则恢复默认
-              }
+              if (code && Object.keys(override).length) targets[code] = override
+              else if (code) delete targets[code]
+              writeJsonAtomic(OVERRIDE_PATH, { targets })
               const args = []
               if (body && body.force) args.push('--force')
               if (body && body.code) args.push('--code', body.code)
@@ -411,6 +490,18 @@ export default function pythonRunner() {
           } catch {
             return sendJson(res, { generated_at: null, favorite_count: 0, buy_count: 0, results: [] })
           }
+        }
+
+        if (req.method === 'GET' && pathname === '/portfolio') {
+          return sendFile(res, path.join(OUTPUT_DIR, 'portfolio.json'))
+        }
+
+        if (req.method === 'POST' && pathname === '/portfolio') {
+          if (pythonBusy) return sendJson(res, { error: '已有计算或扫描任务在进行中，请稍候再试' }, 409)
+          return runPortfolio().then(
+            (data) => sendJson(res, data),
+            (err) => sendJson(res, { error: err.message || String(err) }, 500),
+          )
         }
 
         // 手动全量扫描：立即运行 scan.py
@@ -448,6 +539,8 @@ export default function pythonRunner() {
                 return sendJson(res, { ok: false, error: '无效的标的数据' }, 400)
               }
               writeJsonAtomic(TARGETS_PATH, targets)
+              // targets.json 是持久配置；清除临时覆盖，避免旧参数压过刚保存的配置。
+              writeJsonAtomic(OVERRIDE_PATH, { targets: {} })
               configCache = null // 失效缓存，下次 /api/config 重新生成
               return sendJson(res, { ok: true, count: targets.length })
             } catch (err) {
@@ -459,18 +552,17 @@ export default function pythonRunner() {
         next()
       })
 
-      // 启动钩子：预热 /api/config 缓存
-      loadConfig()
-
-      // 启动钩子：输出新鲜则跳过，否则自动跑 Python
-      if (isOutputFresh()) {
-        status.ready = true
-        status.lastRun = lastRunTime()
-        console.log('[python] 检测到 6 小时内的数据，跳过重算')
-      } else {
-        console.log('[python] 首次启动，正在调用 Python 生成数据 ...')
-        runPython([])
-      }
+      // 启动配置加载完成后再判断输出身份，避免读取旧标的/参数的 JSON。
+      loadConfig().then(() => {
+        if (isOutputFresh()) {
+          status.ready = true
+          status.lastRun = lastRunTime()
+          console.log('[python] 检测到与默认配置匹配的近期数据，跳过重算')
+        } else {
+          console.log('[python] 输出过期或配置不匹配，正在生成默认标的数据 ...')
+          runPython(['--force'])
+        }
+      })
 
       // 定时扫描：工作日 15:05 后自动对自选做收盘扫描（启动时补一次，之后每 60s 检查）
       setTimeout(maybeAutoScan, 10 * 1000)

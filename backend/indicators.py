@@ -18,12 +18,19 @@ def add_rsi(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
     delta = df["close"].diff()
     gain = delta.clip(lower=0.0)
     loss = -delta.clip(upper=0.0)
-    avg_gain = gain.ewm(alpha=1.0 / period, adjust=False).mean()
-    avg_loss = loss.ewm(alpha=1.0 / period, adjust=False).mean()
+    avg_gain = pd.Series(float("nan"), index=df.index)
+    avg_loss = pd.Series(float("nan"), index=df.index)
+    if len(df) > period:
+        avg_gain.iloc[period] = gain.iloc[1:period + 1].mean()
+        avg_loss.iloc[period] = loss.iloc[1:period + 1].mean()
+        for i in range(period + 1, len(df)):
+            avg_gain.iloc[i] = (avg_gain.iloc[i - 1] * (period - 1) + gain.iloc[i]) / period
+            avg_loss.iloc[i] = (avg_loss.iloc[i - 1] * (period - 1) + loss.iloc[i]) / period
     rs = avg_gain / avg_loss.replace(0.0, float("nan"))
-    df["rsi"] = 100.0 - 100.0 / (1.0 + rs)
-    # 预热期：前 period 个 RSI 样本不足（Wilder 平滑未收敛），置空避免早期信号失真
-    df.iloc[:period, df.columns.get_loc("rsi")] = float("nan")
+    rsi = 100.0 - 100.0 / (1.0 + rs)
+    rsi = rsi.mask((avg_loss == 0) & (avg_gain > 0), 100.0)
+    rsi = rsi.mask((avg_loss == 0) & (avg_gain == 0), 50.0)
+    df["rsi"] = rsi
     return df
 
 

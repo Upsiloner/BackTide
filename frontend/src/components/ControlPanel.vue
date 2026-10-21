@@ -52,7 +52,8 @@
 
     <div class="control-meta">
       <el-tag v-if="dirty" type="warning" effect="plain">参数已修改，点击「重新计算」生效</el-tag>
-      <el-tag v-else-if="status.ready" type="success" effect="plain">数据就绪</el-tag>
+      <el-tag v-else-if="status.ready && resultMatches" type="success" effect="plain">当前结果匹配</el-tag>
+      <el-tag v-else-if="status.ready" type="warning" effect="plain">配置已变化，需重新计算</el-tag>
       <el-tag v-else-if="status.running" type="info" effect="plain">正在计算…</el-tag>
       <el-tag v-else type="danger" effect="plain">后端未就绪</el-tag>
       <el-tag type="info" effect="plain">初始资金 ¥{{ capital.toLocaleString() }}</el-tag>
@@ -61,19 +62,25 @@
         {{ currentStrategy.label }}：{{ currentStrategy.desc }}
       </span>
       <span v-if="status.lastRun" class="last-run">上次运行：{{ formatTime(status.lastRun) }}</span>
+      <span v-if="resultMatches && dataMeta" class="last-run">
+        行情：{{ dataMeta.source }} / {{ dataMeta.adjustment }}，截至 {{ dataMeta.date }}，抓取于 {{ dataMeta.fetchedAt || '未知' }}
+      </span>
     </div>
   </div>
 </template>
 
 <script setup>
-import { reactive, ref, computed, watch } from 'vue'
+import { reactive, ref, computed, watch, onMounted } from 'vue'
 
 const props = defineProps({
   status: { type: Object, required: true },
   loading: { type: Boolean, default: false },
   config: { type: Object, required: true },
+  resultMatches: { type: Boolean, default: false },
+  resultIdentity: { type: Object, default: null },
+  dataMeta: { type: Object, default: null },
 })
-const emit = defineEmits(['rerun'])
+const emit = defineEmits(['rerun', 'selection-change'])
 
 const targets = computed(() => props.config.targets || [])
 const strategies = computed(() => props.config.strategies || [])
@@ -104,7 +111,10 @@ function applyStrategy(name, target) {
   const s = findStrategy(name)
   Object.keys(params).forEach((k) => delete params[k])
   const merged = { ...(s?.default_params || {}) }
-  if (target?.params) Object.assign(merged, target.params)
+  const allowed = new Set(Object.keys(merged))
+  if (target?.strategy === name && target?.params) {
+    for (const [key, value] of Object.entries(target.params)) if (allowed.has(key)) merged[key] = value
+  }
   Object.assign(params, merged)
 }
 
@@ -119,16 +129,28 @@ function onTargetChange(c) {
   code.value = c
   initFromTarget(c)
   dirty.value = true
+  emitSelection()
 }
 
 function onStrategyChange(name) {
   strategyName.value = name
   applyStrategy(name, null) // 切策略时用该策略默认参数（不含标的具体覆盖）
   dirty.value = true
+  emitSelection()
 }
 
 function markDirty() {
   dirty.value = true
+  emitSelection()
+}
+
+function emitSelection() {
+  emit('selection-change', {
+    code: code.value,
+    strategy: strategyName.value,
+    params: { ...params },
+    initial_capital: capital.value,
+  })
 }
 
 function formatTime(iso) {
@@ -146,10 +168,12 @@ function run() {
     params: { ...params },
   })
   dirty.value = false
+  emitSelection()
 }
 
 // 首次初始化（config 已由父组件在挂载前加载完成）
 initFromTarget(code.value)
+onMounted(emitSelection)
 
 // 自选集合变化后，若当前选中标的已不在可选列表，自动切换到第一个可选标的
 watch(selectableTargets, (list) => {
@@ -159,4 +183,17 @@ watch(selectableTargets, (list) => {
     initFromTarget(list[0].code)
   }
 })
+
+watch(() => props.config.targets, () => {
+  initFromTarget(code.value)
+  emitSelection()
+}, { deep: true })
+
+watch(() => props.resultIdentity, (identity) => {
+  if (!identity || identity.code !== code.value || dirty.value) return
+  strategyName.value = identity.strategy
+  Object.keys(params).forEach((key) => delete params[key])
+  Object.assign(params, identity.params || {})
+  emitSelection()
+}, { deep: true })
 </script>

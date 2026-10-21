@@ -269,6 +269,11 @@ body {
   gap: 12px;
 }
 
+.portfolio-panel { padding-top: 16px; }
+.portfolio-stats { margin: 14px 0; }
+.portfolio-chart { height: 440px; }
+.portfolio-data-quality { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+
 .stat-card {
   background: var(--fill);
   border: 1px solid var(--border);
@@ -293,6 +298,8 @@ body {
   color: var(--muted);
   margin-top: 6px;
 }
+
+.stats-note { color: var(--muted); font-size: 12px; line-height: 1.6; margin: -4px 0 14px; }
 
 /* --------------------------------------------------------------------------
    操作提示面板
@@ -528,6 +535,11 @@ body {
 
 .el-table .scan-sell-row {
   background: rgba(20, 177, 67, 0.06);
+}
+
+/* 当日数据未就绪（数据源尚未发布）的行高亮（橙） */
+.el-table .scan-not-ready-row {
+  background: rgba(230, 162, 60, 0.08);
 }
 
 /* --------------------------------------------------------------------------

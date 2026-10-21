@@ -26,7 +26,7 @@
           </span>
         </template>
       </el-table-column>
-      <el-table-column prop="hold_days" label="持仓天数" sortable width="90" />
+      <el-table-column prop="hold_days" label="持仓自然日" sortable width="100" />
     </el-table>
 
     <el-pagination

@@ -46,6 +46,20 @@ class Strategy:
 
     def __init__(self, cfg):
         self.cfg = cfg
+        for item in self.param_schema:
+            key = item["key"]
+            if key not in cfg:
+                raise ValueError(f"策略参数缺失：{key}")
+            value = float(cfg[key])
+            if value < item["min"] or value > item["max"]:
+                raise ValueError(f"策略参数 {key} 超出允许范围 {item['min']}–{item['max']}")
+            cfg[key] = int(value) if item.get("precision", 0) == 0 else value
+        if "ma_short" in cfg and "ma_long" in cfg and cfg["ma_short"] >= cfg["ma_long"]:
+            raise ValueError("短均线周期必须小于长均线周期")
+        if "ma_trend" in cfg and "ma_long" in cfg and cfg["ma_long"] >= cfg["ma_trend"]:
+            raise ValueError("趋势均线周期必须大于长均线周期")
+        if "oversold" in cfg and "overbought" in cfg and cfg["oversold"] >= cfg["overbought"]:
+            raise ValueError("RSI 超卖线必须低于超买线")
 
     def prepare(self, df):
         """预处理：添加策略所需指标。"""

@@ -21,7 +21,7 @@ function buildOption() {
 
   return {
     animation: false,
-    legend: { data: ['策略净值', '买入持有基准'], textStyle: { color: c.text } },
+    legend: { data: ['策略净值', '买入持有基准（未计费用）'], textStyle: { color: c.text } },
     tooltip: {
       trigger: 'axis',
       backgroundColor: c.tooltipBg,
@@ -68,7 +68,7 @@ function buildOption() {
           : undefined,
       },
       {
-        name: '买入持有基准', type: 'line', data: benchmark, showSymbol: false,
+        name: '买入持有基准（未计费用）', type: 'line', data: benchmark, showSymbol: false,
         lineStyle: { width: 1.5, type: 'dashed', color: '#909399' },
         itemStyle: { color: '#909399' },
       },

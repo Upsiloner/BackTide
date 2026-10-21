@@ -13,4 +13,6 @@ export const rerun = (payload) => http.post('/api/rerun', payload).then((r) => r
 export const saveTargets = (targets) => http.post('/api/targets', targets).then((r) => r.data)
 export const getScan = () => http.get('/api/scan').then((r) => r.data)
 export const runScan = () => http.post('/api/scan').then((r) => r.data)
+export const getPortfolio = () => http.get('/api/portfolio').then((r) => r.data)
+export const runPortfolio = () => http.post('/api/portfolio').then((r) => r.data)
 export const lookupCode = (code) => http.get('/api/lookup', { params: { code } }).then((r) => r.data)

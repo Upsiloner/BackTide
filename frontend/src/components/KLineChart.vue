@@ -46,9 +46,8 @@ function buildOption() {
   props.signals.forEach((s) => {
     const idx = dateIndex[s.exec_date]
     if (idx == null) return
-    const bar = data[idx]
-    if (s.type === 'buy') buys.push([s.exec_date, bar.low])
-    else sells.push([s.exec_date, bar.high])
+    if (s.type === 'buy') buys.push([s.exec_date, s.price])
+    else sells.push([s.exec_date, s.price])
   })
 
   // 默认显示最近 1 年

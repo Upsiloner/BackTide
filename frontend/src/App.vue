@@ -33,7 +33,11 @@
           :status="status"
           :loading="loading"
           :config="appConfig"
+          :result-matches="resultMatchesSelection"
+          :result-identity="kline ? { code: kline.code, strategy: kline.strategy, params: kline.params, initial_capital: kline.initial_capital } : null"
+          :data-meta="kline ? { source: kline.data_source, adjustment: kline.adjustment, date: kline.data_date, fetchedAt: kline.data_fetched_at } : null"
           @rerun="handleRerun"
+          @selection-change="selection = $event"
         />
 
         <!-- 错误提示 -->
@@ -45,6 +49,33 @@
           show-icon
           title="数据生成失败，请检查下方错误信息"
           :description="status.error"
+        />
+
+        <!-- 数据非最新提示 -->
+        <el-alert
+          v-if="kline && kline.data_stale"
+          class="error-alert"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="`数据截至 ${kline.data_date}，并非最新交易日（当日行情可能尚未发布）。回测结果未包含最新行情。`"
+        />
+        <el-alert
+          v-if="kline && kline.adjustment !== '前复权'"
+          class="error-alert"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="`当前数据源为 ${kline.data_source || '未知'}，复权口径为 ${kline.adjustment || '未知'}；历史收益可能受分红、拆分影响。`"
+        />
+
+        <el-alert
+          v-if="kline && !resultMatchesSelection"
+          class="error-alert"
+          type="warning"
+          :closable="false"
+          show-icon
+          title="当前图表结果与所选标的、策略或参数不一致。请重新计算后查看。"
         />
 
         <!-- 高价股资金不足提示 -->
@@ -63,10 +94,10 @@
           <span>数据生成中，请稍候…（首次运行需拉取数据并回测，可能耗时数十秒）</span>
         </div>
 
-        <template v-else-if="kline && equity">
+        <template v-else-if="kline && equity && resultMatchesSelection">
           <el-tabs v-model="activeTab" class="result-tabs">
             <el-tab-pane label="K线图" name="kline" lazy>
-              <SignalPanel :signals="signals" />
+              <SignalPanel :signals="signals" :pending-signal="pendingSignal" />
               <KLineChart :kline="kline" :signals="signals" />
             </el-tab-pane>
             <el-tab-pane label="资金曲线" name="equity" lazy>
@@ -95,6 +126,10 @@
         <ScanPanel :key="scanKey" :config="appConfig" />
       </el-tab-pane>
 
+      <el-tab-pane label="组合回测" name="portfolio">
+        <PortfolioPanel :config="appConfig" />
+      </el-tab-pane>
+
       <!-- 标的配置 -->
       <el-tab-pane label="标的配置" name="config" lazy>
         <ConfigPanel v-if="appConfig" :config="appConfig" @saved="onConfigSaved" />
@@ -104,7 +139,7 @@
 </template>
 
 <script setup>
-import { reactive, ref, onMounted, onUnmounted } from 'vue'
+import { reactive, ref, computed, onMounted, onUnmounted } from 'vue'
 import { Loading, Sunny, Moon } from '@element-plus/icons-vue'
 import { isDark, setTheme } from './theme'
 import {
@@ -113,6 +148,7 @@ import {
 import ControlPanel from './components/ControlPanel.vue'
 import ConfigPanel from './components/ConfigPanel.vue'
 import ScanPanel from './components/ScanPanel.vue'
+import PortfolioPanel from './components/PortfolioPanel.vue'
 import SignalPanel from './components/SignalPanel.vue'
 import KLineChart from './components/KLineChart.vue'
 import EquityChart from './components/EquityChart.vue'
@@ -129,8 +165,32 @@ const scanKey = ref(0)
 
 const kline = ref(null)
 const signals = ref([])
+const pendingSignal = ref(null)
 const equity = ref(null)
 const trades = ref([])
+const selection = ref(null)
+
+const resultMatchesSelection = computed(() => {
+  if (!selection.value || !kline.value || !equity.value || !appConfig.value) return false
+  const canonical = (x) => JSON.stringify(Object.fromEntries(Object.entries(x || {}).sort(([a], [b]) => a.localeCompare(b))))
+  const target = (appConfig.value.targets || []).find((t) => t.code === selection.value.code)
+  const backtest = appConfig.value.backtest || {}
+  const expectedExecution = {
+    commission_rate: Number(backtest.commission_rate),
+    minimum_commission: Number(backtest.min_commission),
+    slippage: Number(backtest.slippage),
+    stamp_tax: Number(appConfig.value.type_config?.[target?.type || 'etf']?.stamp_tax ?? 0),
+    buy_lot_size: selection.value.code.startsWith('688') || selection.value.code.startsWith('689') ? 200 : 100,
+    max_position: Number(backtest.max_position),
+    risk_free_rate: Number(backtest.risk_free_rate),
+    fill_rule: '收盘信号次日开盘，固定比例滑点；未模拟涨跌停排队和成交量冲击',
+  }
+  return kline.value.code === selection.value.code &&
+    kline.value.strategy === selection.value.strategy &&
+    canonical(kline.value.params) === canonical(selection.value.params) &&
+    Number(kline.value.initial_capital) === Number(selection.value.initial_capital) &&
+    canonical(kline.value.execution_assumptions) === canonical(expectedExecution)
+})
 
 let pollTimer = null
 
@@ -138,8 +198,20 @@ async function loadAllData() {
   const [k, s, e, t] = await Promise.all([
     getKline(), getSignals(), getEquity(), getTrades(),
   ])
+  const ids = [k.run_id, s.run_id, e.run_id, t.run_id]
+  if (ids.some((id) => !id) || new Set(ids).size !== 1) {
+    kline.value = null
+    signals.value = []
+    pendingSignal.value = null
+    equity.value = null
+    trades.value = []
+    status.ready = false
+    status.error = '回测结果文件来自不同计算批次或缺少版本标识，请重新计算。'
+    return
+  }
   kline.value = k
   signals.value = s.signals || []
+  pendingSignal.value = s.pending_signal || null
   equity.value = e
   trades.value = t.trades || []
 }
@@ -174,7 +246,7 @@ async function handleRerun({ code, strategy, params }) {
   status.running = true
   status.error = null
   try {
-    await rerun({ code, strategy, params })
+    await rerun({ code, strategy, params, force: true })
     await refreshStatus()
     if (status.ready) {
       await loadAllData()
