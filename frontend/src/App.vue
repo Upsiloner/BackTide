@@ -22,8 +22,12 @@
       type="warning"
       :closable="false"
       show-icon
-      title="无法加载标的 / 策略配置（Python 环境不可用），仅能展示已有数据"
+      title="无法加载标的 / 策略配置，请检查 Python 运行环境"
+      :description="configError || '尚未收到配置接口的错误详情。请确认 Python 服务已启动后重试。'"
     />
+    <el-button v-if="!appConfig" class="config-retry" :loading="configLoading" @click="loadAppConfig">
+      重试加载配置
+    </el-button>
 
     <el-tabs v-model="mainTab" class="main-tabs" @tab-change="onTabChange">
       <!-- 回测分析 -->
@@ -133,6 +137,18 @@
       <!-- 标的配置 -->
       <el-tab-pane label="标的配置" name="config" lazy>
         <ConfigPanel v-if="appConfig" :config="appConfig" @saved="onConfigSaved" />
+        <div v-else class="config-unavailable">
+          <el-alert
+            type="error"
+            :closable="false"
+            show-icon
+            title="标的配置尚未加载"
+            :description="configError || 'Python 配置接口没有返回数据。请检查页面顶部的错误详情。'"
+          />
+          <el-button type="primary" :loading="configLoading" @click="loadAppConfig">
+            重试加载配置
+          </el-button>
+        </div>
       </el-tab-pane>
     </el-tabs>
   </div>
@@ -159,6 +175,8 @@ import StatsPanel from './components/StatsPanel.vue'
 const status = reactive({ ready: false, running: false, error: null, lastRun: null })
 const loading = ref(false)
 const appConfig = ref(null)
+const configError = ref('')
+const configLoading = ref(false)
 const mainTab = ref('analyze')
 const activeTab = ref('kline')
 const scanKey = ref(0)
@@ -231,12 +249,18 @@ function stopPolling() {
 function startPolling() {
   if (pollTimer) return
   pollTimer = setInterval(async () => {
-    await refreshStatus()
-    if (status.ready) {
+    try {
+      await refreshStatus()
+    } catch (error) {
+      status.error = error?.response?.data?.error || error?.message || String(error)
       stopPolling()
-      await loadAllData()
-    } else if (status.error) {
+      loading.value = false
+      return
+    }
+    if (!status.running) {
       stopPolling()
+      loading.value = false
+      if (status.ready) await loadAllData()
     }
   }, 2000)
 }
@@ -248,10 +272,10 @@ async function handleRerun({ code, strategy, params }) {
   try {
     await rerun({ code, strategy, params, force: true })
     await refreshStatus()
-    if (status.ready) {
-      await loadAllData()
-    } else if (status.running) {
+    if (status.running) {
       startPolling()
+    } else if (status.ready) {
+      await loadAllData()
     }
   } catch (err) {
     status.error = err?.response?.data?.error || err.message || String(err)
@@ -262,10 +286,19 @@ async function handleRerun({ code, strategy, params }) {
 }
 
 async function onConfigSaved() {
+  await loadAppConfig()
+}
+
+async function loadAppConfig() {
+  configLoading.value = true
+  configError.value = ''
   try {
     appConfig.value = await getConfig()
-  } catch {
+  } catch (error) {
     appConfig.value = null
+    configError.value = error?.response?.data?.error || error?.message || String(error)
+  } finally {
+    configLoading.value = false
   }
 }
 
@@ -275,11 +308,7 @@ function onTabChange(name) {
 }
 
 onMounted(async () => {
-  try {
-    appConfig.value = await getConfig()
-  } catch {
-    appConfig.value = null
-  }
+  await loadAppConfig()
 
   await refreshStatus()
   if (status.ready) {

@@ -41,11 +41,21 @@
     </div>
 
     <el-alert
-      v-if="favoriteCount === 0"
+      v-if="props.config && favoriteCount === 0"
       type="info"
       :closable="false"
       show-icon
       title="尚未标记自选。请先到「标的配置」给标的点亮星标，本页将自动分析这些自选。"
+    />
+
+    <el-alert
+      v-if="scanError"
+      class="error-alert"
+      type="error"
+      :closable="false"
+      show-icon
+      title="自选扫描未完成"
+      :description="scanError"
     />
 
     <el-alert
@@ -92,7 +102,11 @@
       <el-table-column prop="reason" label="说明" min-width="220" />
     </el-table>
 
-    <el-empty v-if="!results.length" description="暂无扫描结果，点击「手动全量分析」开始" :image-size="80" />
+    <el-empty
+      v-if="!results.length"
+      :description="favoriteCount ? `当前有 ${favoriteCount} 个自选，点击「手动全量分析」开始` : '暂无扫描结果'"
+      :image-size="80"
+    />
   </div>
 </template>
 
@@ -104,10 +118,14 @@ const props = defineProps({ config: { type: Object, default: null } })
 
 const scan = ref(null)
 const scanning = ref(false)
+const scanError = ref('')
 
 const results = computed(() => scan.value?.results || [])
 const generatedAt = computed(() => scan.value?.generated_at || null)
-const favoriteCount = computed(() => scan.value?.favorite_count ?? 0)
+const favoriteCount = computed(() => {
+  if (props.config) return (props.config.targets || []).filter((target) => target.favorite).length
+  return scan.value?.favorite_count ?? 0
+})
 const buyCount = computed(() => results.value.filter((r) => r.action === 'buy').length)
 const sellCount = computed(() => results.value.filter((r) => r.action === 'sell').length)
 const buyList = computed(() => results.value.filter((r) => r.action === 'buy'))
@@ -166,17 +184,21 @@ function rowClassName({ row }) {
 async function load() {
   try {
     scan.value = await getScan()
-  } catch {
+    scanError.value = ''
+  } catch (error) {
     scan.value = null
+    scanError.value = error?.response?.data?.error || error?.message || String(error)
   }
 }
 
 async function doScan() {
   scanning.value = true
+  scanError.value = ''
   try {
     scan.value = await runScan()
-  } catch {
+  } catch (error) {
     scan.value = scan.value || null
+    scanError.value = error?.response?.data?.error || error?.message || String(error)
   } finally {
     scanning.value = false
   }

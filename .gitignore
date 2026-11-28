@@ -2,6 +2,11 @@
 node_modules/
 frontend/dist/
 frontend/.vite/
+android/.gradle/
+android/local.properties
+android/app/build/
+android/.sdk/
+android/.build-tools/
 *.log
 npm-debug.log*
 yarn-debug.log*

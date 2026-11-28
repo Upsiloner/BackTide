@@ -111,5 +111,43 @@
     },
     "initial_capital": 40000,
     "favorite": true
+  },
+  {
+    "code": "000725",
+    "name": "京东方Ａ",
+    "type": "stock",
+    "strategy": "dual_ma",
+    "params": {
+      "ma_short": 5,
+      "ma_long": 20,
+      "rsi_period": 14,
+      "rsi_overbought": 70,
+      "stop_loss": -0.08,
+      "take_profit": 0.2
+    },
+    "initial_capital": 40000,
+    "position_mode": "strategy",
+    "position_shares": 0,
+    "position_cost": 0,
+    "favorite": true
+  },
+  {
+    "code": "562590",
+    "name": "半导体设备ETF华夏",
+    "type": "etf",
+    "strategy": "dual_ma",
+    "params": {
+      "ma_short": 5,
+      "ma_long": 20,
+      "rsi_period": 14,
+      "rsi_overbought": 70,
+      "stop_loss": -0.08,
+      "take_profit": 0.2
+    },
+    "initial_capital": 40000,
+    "position_mode": "strategy",
+    "position_shares": 0,
+    "position_cost": 0,
+    "favorite": true
   }
 ]

@@ -1,0 +1,40 @@
+# Android dependency set for the embedded Chaquopy runtime.
+# AKShare is pinned because --no-deps below requires us to list its dependencies here.
+akshare==1.19.3
+
+# Application dependencies.
+pandas>=2.0.0
+numpy>=1.23.0
+# NumPy's Chaquopy wheel links against this Android OpenBLAS runtime.
+# Since Gradle uses --no-deps for the Android package set, list it explicitly.
+chaquopy-openblas>=0.2.20
+# Transitive native runtimes required by the OpenBLAS and NumPy Android wheels.
+chaquopy-libgfortran>=4.9
+chaquopy-libcxx>=11000
+requests>=2.28.0
+
+# AKShare dependencies with Android-compatible wheels.
+beautifulsoup4>=4.9.1
+lxml>=4.2.1
+curl_cffi>=0.13.0
+html5lib>=1.0.1
+xlrd>=1.2.0
+urllib3>=1.25.8
+tqdm>=4.43.0
+openpyxl>=3.0.3
+tabulate>=0.8.6
+decorator>=4.4.2
+
+# Transitive dependencies (pip dependency resolution is disabled for this file).
+certifi
+charset-normalizer
+idna
+python-dateutil
+pytz
+tzdata
+soupsieve
+cffi
+pycparser
+six
+webencodings
+et-xmlfile

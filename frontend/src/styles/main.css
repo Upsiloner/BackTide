@@ -260,6 +260,119 @@ body {
   justify-content: flex-end;
 }
 
+/* 手机端：保留横向图表和表格滚动空间，收紧外围留白。 */
+@media (max-width: 768px) {
+  body {
+    font-size: 13px;
+  }
+
+  .app-container {
+    padding: 0 10px 24px;
+  }
+
+  .app-header {
+    align-items: flex-start;
+    gap: 8px;
+    padding: 14px 2px 12px;
+    margin-bottom: 10px;
+  }
+
+  .app-header h1 {
+    font-size: 18px;
+    gap: 8px;
+  }
+
+  .app-header h1::before {
+    height: 18px;
+  }
+
+  .subtitle {
+    font-size: 11px;
+    line-height: 1.45;
+  }
+
+  .main-tabs {
+    padding: 2px 10px 14px;
+    border-radius: 9px;
+  }
+
+  .main-tabs > .el-tabs__header,
+  .result-tabs > .el-tabs__header {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .main-tabs > .el-tabs__header::-webkit-scrollbar,
+  .result-tabs > .el-tabs__header::-webkit-scrollbar {
+    display: none;
+  }
+
+  .main-tabs .el-tabs__nav,
+  .result-tabs .el-tabs__nav {
+    white-space: nowrap;
+  }
+
+  .control-panel {
+    padding: 12px 0;
+  }
+
+  .control-row {
+    gap: 10px;
+  }
+
+  .control-item,
+  .control-item .el-select,
+  .control-item .el-input-number {
+    max-width: 100%;
+  }
+
+  .control-meta {
+    gap: 6px;
+  }
+
+  .last-run {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .panel {
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+
+  .panel-title {
+    font-size: 15px;
+    margin-bottom: 10px;
+  }
+
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .stat-card {
+    padding: 11px;
+  }
+
+  .stat-value {
+    font-size: 19px;
+  }
+
+  .portfolio-chart {
+    height: 320px;
+  }
+
+  .loading-box {
+    padding: 32px 14px;
+    text-align: center;
+  }
+
+  .pagination {
+    justify-content: center;
+    overflow-x: auto;
+  }
+}
+
 /* --------------------------------------------------------------------------
    绩效指标卡片
    -------------------------------------------------------------------------- */
@@ -407,6 +520,13 @@ body {
 .config-panel,
 .scan-panel {
   padding: 16px 0 0;
+}
+
+.config-unavailable {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding-top: 16px;
 }
 
 .config-toolbar {

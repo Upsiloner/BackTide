@@ -45,8 +45,8 @@
         </div>
       </template>
 
-      <el-button type="primary" :loading="loading" @click="run">
-        {{ loading ? '计算中…' : '重新计算' }}
+      <el-button type="primary" :loading="loading || status.running" @click="run">
+        {{ loading || status.running ? '计算中…' : '重新计算' }}
       </el-button>
     </div>
 

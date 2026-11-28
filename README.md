@@ -16,6 +16,7 @@
 
 - Node.js 18+
 - Python 3.10+
+- Android APK：Android Studio / Android SDK，Chaquopy 构建使用 Python 3.14
 
 ## 快速开始
 
@@ -30,6 +31,21 @@ npm run dev
 ```
 
 浏览器会自动打开页面（默认 http://localhost:5173）。首次运行会自动拉取数据并回测。启动时会核对结果标的、策略、参数、资金和数据日期；不匹配或数据过期时会重算。
+
+## Android APK
+
+项目包含 `android/` 原生壳工程。APK 在设备本地运行 Vue 页面和 Python 回测代码；配置、行情缓存与计算结果存放在 App 私有目录。**首次拉取行情、强制刷新以及证券名称查询需要联网**，没有网络时可使用本机已有缓存数据。
+
+### 构建调试 APK
+
+1. 安装 Android Studio（Android SDK Platform 35）和 Python 3.14，并确认 `python --version` 使用 Python 3.14。
+2. 打开仓库中的 `android/` 目录，等待 Gradle 同步完成。
+3. 在 Android Studio 中运行 `app`，或在 `android/` 目录运行 `gradlew.bat :app:assembleDebug`。
+4. 调试 APK 输出到 `android/app/build/outputs/apk/debug/app-debug.apk`。
+
+构建任务会自动执行 `frontend` 的 Vite 生产构建，并将页面资源放进 APK。Chaquopy 会把 `backend/` Python 模块以及 `backend/requirements.txt` 中的依赖打包进去。首次构建需要下载 Gradle 和 Python 包依赖。
+
+当前 Android 配置面向 `arm64-v8a` 手机，最低 Android 版本为 7.0（API 24）。Python 运行时、NumPy、pandas 和行情依赖会增加 APK 体积。APK 内置 Python 不代表离线行情：刷新数据需要设备能够访问数据源。
 
 ## 使用说明
 
@@ -54,6 +70,7 @@ npm run dev
 ```
 backend/    # Python：数据获取、策略、回测（cache/ 和 output/ 为自动生成）
 frontend/   # Vue3 + Vite + ECharts + Element Plus
+android/    # Android WebView 壳与 Chaquopy 本地 Python 运行时
 ```
 
 ## 免责声明
